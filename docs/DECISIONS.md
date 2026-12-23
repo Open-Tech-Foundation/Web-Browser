@@ -1,0 +1,197 @@
+# OTF Web Browser — Decisions
+
+Each decision, why, and what was rejected. New ones are appended; replaced ones
+are marked, not deleted. The evidence is in [RESEARCH.md](RESEARCH.md).
+
+- **Accepted:** approved by the maintainer.
+- **Proposed:** recommended while writing the documents. **Not approved yet**, and
+  nothing may be built on it until it is.
+
+[Open questions](#open-questions) are at the end.
+
+---
+
+## Accepted
+
+## D1: A private browser, not a general-purpose one
+2026-12-23. Security and privacy come first, and websites that need more than we
+offer do not work. Trying to run everything is what makes browsers large and
+leaky.
+*Rejected:* a daily browser for the whole existing web as the first goal.
+
+## D2: Our own engine
+2026-12-23. No Chromium, WebKit or Gecko code. The earlier Chromium-based browser
+was archived on 2026-08-16.
+*Cost:* years of work on layout and scripting that others already have.
+
+## D3: Modern standards only, in stages
+2026-12-23. Read, then interact, then applications. No quirks mode, obsolete
+elements or sloppy-mode JavaScript. We follow the standards for what we support,
+and never invent our own.
+*Kept although old:* floats and the HTML Standard's error recovery, because modern
+pages depend on them.
+
+## D4: A native interface, declarative, with `jsx!`
+2026-12-24. Drawn by us, with no web technology, so no page can become or imitate
+it. It is rebuilt when something changes and keeps only focus, cursor, scroll and
+similar state. Settings, history and bookmarks are native too.
+*Evidence:* RESEARCH §3: rebuilding everything fits well within a frame.
+*Rejected:* pure immediate mode (redraws while idle, and nothing lasting for focus
+or screen readers); HTML pages in our own engine (must wait for the engine, and
+gives web pages a privileged twin to attack); OTF's GUI toolkit (Go, with a
+JavaScript engine of its own).
+
+## D5: A dedicated layout engine for pages
+2026-12-23. Pages need floats, incremental updates and scripting.
+*Rejected:* extending Typeset's layout, which was always meant for a subset.
+Typeset's own plan leaves full layout to the browser.
+
+## D6: Reuse first, extract if needed, write new last
+2026-12-23. Before writing a part, look for it in the other OTF projects. If it is
+there but buried, move it into a crate or project both can use. If it needs a
+change, make it there. New parts others could use are built as separate crates.
+D5 is an approved exception.
+
+## D7: edb for storage
+2026-12-23. OTF's own, crash-safe, with file and in-memory modes and a replaceable
+storage backend.
+*Rejected:* SQLite.
+
+## D8: No service workers
+2026-12-23. They keep code and data running after the page is gone.
+*Cost:* no offline web apps.
+
+## D9: HTTPS only
+2026-12-23. Except `localhost`.
+*Rejected:* a warning the user can click through.
+
+## D10: Sites are forgotten by default
+2026-12-23. The user chooses which to keep.
+*Cost:* signing in again on sites not kept.
+
+## D11: No JIT
+2026-12-23. JIT compilers are a leading source of browser exploits, and without one
+no process ever needs executable memory.
+*Cost:* slow scripts, which rules out heavy applications.
+
+## D12: Few hardware features
+2026-12-23. Security keys and passkeys only. No camera, microphone or location in
+the first stages, so no video calls.
+
+## D13: Users look alike
+2026-12-23. One fixed answer for everyone, wherever a page could tell machines
+apart. CPU drawing and bundled fonts make this possible.
+*Rejected:* random noise per site. It suits a browser that hides among many
+others, which a new engine cannot do.
+*Limit:* sites can still tell which browser it is. We say so.
+
+## D14: A process per origin, and a sandboxed network process
+2026-12-23. Approved as the direction; exact rules follow in M2. Stricter than the
+per-site isolation of other browsers. It is possible because `document.domain`, the
+old feature that lets origins mix, is legacy we leave out.
+*Cost:* more memory on sites with many subdomains.
+*Evidence:* RESEARCH §1.
+
+## D15: Our own message layer; pages send pixels
+2026-12-24. This is the wall between hostile and trusted code, so it must be small
+enough to review in full. Pixels leave the trusted side nothing to interpret.
+*Rejected:* JSON; sending scenes to be drawn by the browser process.
+*Cost:* shared memory needs `unsafe`, confined to `otf-browser-os`.
+
+## D16: es-engine for JavaScript, and none at first
+2026-12-23. The initial release has no JavaScript.
+*Rejected:* V8, which would bring a large C++ codebase and its JIT.
+*Risk:* es-engine has no promises, modules or RegExp yet, and its v1 aims at a
+different use. The largest risk of the project.
+
+## D17: Linux first
+2026-12-23. Then Windows, then macOS. Each needs its own sandbox, window and
+keychain code.
+
+## D18: Screen readers come after the initial release
+2026-12-24. **A temporary exception to OTF's accessibility principle, approved by
+the maintainer.** Support will use an OTF accessibility kit, built for the purpose.
+- It is the first milestone after the initial release.
+- The gap is stated prominently in the README, the spec, the download page and
+  every release's notes until it is closed.
+- No release is called 1.0 or stable before then.
+- Roles, names, IDs and keyboard use are built from the start.
+
+*Rejected:* the external AccessKit library. On Linux it brings in
+many crates (RESEARCH §4).
+*Cost:* people who rely on a screen reader cannot use the first releases.
+
+## D19: No extensions, default search engine, or first-release developer tools
+2026-12-24. Extensions can read every page; tracker blocking is built in instead.
+The user picks a search engine, or none. Developer tools come later, in a separate
+developer build.
+
+## D20: Workspaces and private tabs, no guest mode
+2026-12-24. From the earlier browser we keep workspaces, private tabs and the
+removal of tracking parameters. Forgetting by default covers most of guest mode.
+
+## D21: Updates come from the package manager
+2026-12-24. So the browser never contacts OTF.
+*Cost:* security fixes arrive at the speed of the distribution. Windows and macOS
+will need another answer.
+
+## D22: HTTP becomes a shared project
+2026-12-23. Split from ES-Runtime, whose protocol code already has no I/O and no
+dependencies. Cookies, caching and privacy rules stay here. Needs the approval of
+ES-Runtime's maintainers for the work itself.
+
+## D23: Typeset's components for the interface
+2026-12-23. Its `tree`, `style` and `layout` crates, not the document product. Its
+painter moves into a crate of its own, rather than being copied.
+
+## D24: Stored data is encrypted
+2026-12-23. Before the first public release. edb leaves encryption to its host, so
+we add it in a storage backend.
+
+## D25: Pages cannot reach the local network
+2026-12-24. A page from the internet cannot contact private or
+loopback addresses, so it cannot probe or attack a router or printer.
+
+## D26: UTF-8 only
+2026-12-24. Other encodings are legacy, and each is another parser of
+hostile input. The user gets an error page that says so.
+*Cost:* some old pages cannot be read. To be measured on real pages in M4.
+
+## D27: Bundled root certificates
+2026-12-24. Mozilla's set, as ES-Runtime does. The same trust on every
+machine.
+*Cost:* company networks with their own certificates do not work, and changes to the
+set wait for a release.
+
+## D28: `rustls`, with its C cryptography
+2026-12-24. ES-Runtime uses `rustls` with `aws-lc-rs`, which contains C
+and assembly. We should not write our own cryptography, and it would run only in the
+sandboxed network process.
+*Alternative:* a pure-Rust provider, if one is mature and reviewed by M3.
+
+## D29: The licence is AGPL-3.0
+2026-12-24. As the OTF website lists it, and as the repository was created.
+*To settle before outside contributions arrive:* parts moved to their own projects
+would use Apache-2.0, like the other engine crates.
+
+## D30: A new repository named `Web-Browser`
+2026-12-24. `Open-Tech-Foundation/Web-Browser` on GitHub, started empty. It shares
+no history with the archived Chromium-based browser.
+
+---
+
+## Open questions
+
+Each must be decided by the maintainer before the milestone that needs it.
+
+| # | Question | Recommendation | Needed by |
+|---|---|---|---|
+| Q1 | **Window system:** our own Wayland code, or a library such as `winit`? X11 too? | Wayland only, through a small Wayland protocol library, behind our own interface. X11 lets any program read another's input | M1 |
+| Q2 | **Identity:** which fixed user agent and language do sites see? | One honest user agent for all systems, and English. Offer the real language per site, since a fixed one hurts readers of Tamil and others | M3 |
+| Q3 | **Fonts:** which scripts do the bundled fonts cover? Chinese, Japanese and Korean are large | Cover the scripts of the largest languages in the package, and measure the size. Say so when a page needs a missing script | M7 |
+| Q4 | **Tracker list:** whose, and under what licence? | Decide after checking the licences of the known lists | M3 |
+| Q5 | **Classic scripts:** refuse them, or run them as strict? Either breaks some pages | Run them as strict, report failures, and measure on real sites | M12 |
+| Q6 | **Encryption key:** what if the system has no keychain? | Ask for a passphrase, or keep nothing on disk. Never store the key beside the data | M8 |
+| Q7 | **DNS:** the system's resolver, or encrypted DNS? | The system's. Encrypted DNS means choosing a company to trust, so offer it as a setting | M3 |
+| Q8 | **History:** kept by default, or forgotten like site data? | Kept, encrypted, with a clear switch. It never leaves the machine | M8 |
+| Q9 | **Certificate revocation:** how, without telling anyone which sites are visited? | Research in M3. Accept short-lived certificates as they are | M9 |

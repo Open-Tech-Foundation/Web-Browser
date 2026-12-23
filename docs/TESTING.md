@@ -1,0 +1,32 @@
+# OTF Web Browser — Testing
+
+How the browser is checked. Which checks gate which milestone is in
+[PLAN.md](PLAN.md).
+
+## Methods
+
+| Method | What it proves |
+|---|---|
+| **Web Platform Tests** | We follow the standards. A list names the tests that must pass, and only grows. The HTML parser also runs the `html5lib` tests, and scripts test262 |
+| **Reference images** | Pages and the interface are drawn as approved, with the same bytes on every machine |
+| **Self-consistency** | After random changes to a page, incremental style and layout give the same result as starting again |
+| **Fuzzing** | Every parser of outside bytes, and the message decoder. A panic, hang or passed limit is a failure |
+| **Hostile process** | A test process in the page sandbox tries to open files, sockets and processes, and must fail |
+| **Connection recorder** | The browser contacts no host the test did not ask for, from start to exit |
+| **Fingerprint page** | Every signal in SPEC §6.1 gives the same answer on different machines |
+| **Disk search** | After private or forgotten browsing, nothing about it can be found in the profile |
+| **Keyboard runs** | Every feature works without a mouse |
+| **Saved pages** | A fixed set of real pages, to measure how much of the web works and what is missing most |
+| **Benchmarks** | Speed, memory and idle use, on one named machine. Never in CI, where shared machines make the numbers noise |
+
+- Every bug gets a test that fails before its fix.
+- Random tests run from a seed, so a failure can be replayed exactly.
+- Never weaken a test or replace a reference image to make a change pass. A new
+  image needs a reason in the commit.
+- Any number in a document comes from a committed script. The exception is
+  RESEARCH §3, until M1 replaces it.
+
+## Tasks
+
+Every check is a [tsr](https://tsr.opentechf.org) task, and CI runs the same ones.
+`tsr --list` shows them.
