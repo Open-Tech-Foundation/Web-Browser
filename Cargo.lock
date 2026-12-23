@@ -7,6 +7,10 @@ name = "otf-browser"
 version = "0.0.0"
 
 [[package]]
+name = "otf-browser-css"
+version = "0.0.0"
+
+[[package]]
 name = "otf-browser-dom"
 version = "0.0.0"
 

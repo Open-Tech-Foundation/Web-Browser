@@ -21,6 +21,7 @@ allow-wildcard-paths = true
 # docs/DECISIONS.md first.
 allow = [
     "otf-browser",
+    "otf-browser-css",
     "otf-browser-dom",
     "otf-browser-html",
     "otf-browser-os",

@@ -14,6 +14,7 @@ cargo-fuzz = true
 [dependencies]
 # The fuzzing runtime, never shipped (D32).
 libfuzzer-sys = "0.4.13"
+otf-browser-css = { path = "../crates/otf-browser-css" }
 otf-browser-dom = { path = "../crates/otf-browser-dom" }
 otf-browser-html = { path = "../crates/otf-browser-html" }
 otf-browser-page = { path = "../crates/otf-browser-page" }
@@ -28,6 +29,13 @@ bench = false
 [[bin]]
 name = "html_tree"
 path = "fuzz_targets/html_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "css_syntax"
+path = "fuzz_targets/css_syntax.rs"
 test = false
 doc = false
 bench = false

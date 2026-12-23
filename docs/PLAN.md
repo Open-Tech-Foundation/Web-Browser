@@ -115,7 +115,9 @@ without its own styling.
 
 ## M5: CSS
 
-- [ ] `otf-browser-css`: tokeniser, parser, selectors, media queries
+- [x] `otf-browser-css`: tokeniser and parser, and their fuzz target. Built early, as
+  the HTML parser was
+- [ ] `otf-browser-css`: selectors, media queries
 - [ ] `otf-browser-style`: cascade, layers, nesting, custom properties, `calc()`,
   inheritance
 - [ ] `otf-browser-dom` lists what changed, for incremental style

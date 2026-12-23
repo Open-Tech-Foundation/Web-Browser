@@ -1,0 +1,170 @@
+use crate::token::{Bracket, Token, TokenKind};
+use crate::tokenizer::{preprocess, tokenize};
+
+/// A piece of CSS and its tokens.
+#[derive(Clone, Debug)]
+pub struct Source {
+    text: String,
+    tokens: Vec<Token>,
+}
+
+impl Source {
+    /// Reads CSS. There is always a result: CSS has no text that is not allowed,
+    /// only parts that mean nothing.
+    #[must_use]
+    pub fn new(css: &str) -> Self {
+        Self::read(css, false)
+    }
+
+    /// The same for the value of `unicode-range` in `@font-face`, where `U+26` is
+    /// one token.
+    #[must_use]
+    pub fn with_unicode_ranges(css: &str) -> Self {
+        Self::read(css, true)
+    }
+
+    fn read(css: &str, unicode_ranges: bool) -> Self {
+        let text = preprocess(css).into_owned();
+        let tokens = tokenize(&text, unicode_ranges);
+        Self { text, tokens }
+    }
+
+    /// The text, with line ends made the same and no U+0000.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// All that is in it.
+    #[must_use]
+    pub fn values(&self) -> Values<'_> {
+        Values {
+            text: &self.text,
+            tokens: &self.tokens,
+        }
+    }
+}
+
+/// Some values in a row, such as the prelude of a rule or what is in a pair of
+/// brackets. The standard calls them component values.
+#[derive(Clone, Debug)]
+pub struct Values<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) tokens: &'a [Token],
+}
+
+/// One value.
+#[derive(Clone, Debug)]
+pub enum Value<'a> {
+    /// A token that opens nothing. It can be a closing bracket without an opening
+    /// one.
+    Token(&'a TokenKind),
+    /// A function, by its name, and what it is given.
+    Function(&'a str, Values<'a>),
+    /// A pair of brackets, and what is in it.
+    Block(Bracket, Values<'a>),
+}
+
+impl<'a> Values<'a> {
+    /// The text they were written as, comments between them included.
+    #[must_use]
+    pub fn text(&self) -> &'a str {
+        match (self.tokens.first(), self.tokens.last()) {
+            (Some(first), Some(last)) => self.text.get(first.start..last.end).unwrap_or_default(),
+            _ => "",
+        }
+    }
+
+    /// Whether there are none, not even white space.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tokens.is_empty()
+    }
+
+    /// The next one, without taking it.
+    #[must_use]
+    pub fn peek(&self) -> Option<Value<'a>> {
+        self.clone().next()
+    }
+
+    /// Takes the next token if it is just this one. Not for one that opens
+    /// something.
+    pub fn eat(&mut self, kind: &TokenKind) -> bool {
+        let is = matches!(self.peek(), Some(Value::Token(next)) if next == kind);
+        if is {
+            self.next();
+        }
+        is
+    }
+
+    /// Skips white space.
+    pub fn skip_whitespace(&mut self) {
+        while self.eat(&TokenKind::Whitespace) {}
+    }
+
+    /// The parts between commas. As the standard has it, nothing is no part, and
+    /// nothing after a last comma is none either.
+    pub fn split_commas(&self) -> impl Iterator<Item = Values<'a>> + use<'a> {
+        let mut rest = self.clone();
+        std::iter::from_fn(move || {
+            if rest.is_empty() {
+                return None;
+            }
+            let (part, next) = rest.split_at(rest.position_of(|kind| *kind == TokenKind::Comma));
+            rest = next;
+            rest.next();
+            Some(part)
+        })
+    }
+
+    /// Where the first token is that is in no brackets and is wanted, or the end.
+    pub(crate) fn position_of(&self, wanted: impl Fn(&TokenKind) -> bool) -> usize {
+        let mut index = 0_usize;
+        while let Some(token) = self.tokens.get(index) {
+            if wanted(&token.kind) {
+                break;
+            }
+            index = index.saturating_add(token.length);
+        }
+        index
+    }
+
+    pub(crate) fn split_at(&self, index: usize) -> (Self, Self) {
+        let (a, b) = self
+            .tokens
+            .split_at_checked(index)
+            .unwrap_or((self.tokens, &[]));
+        (
+            Self {
+                text: self.text,
+                tokens: a,
+            },
+            Self {
+                text: self.text,
+                tokens: b,
+            },
+        )
+    }
+}
+
+impl<'a> Iterator for Values<'a> {
+    type Item = Value<'a>;
+
+    fn next(&mut self) -> Option<Value<'a>> {
+        let first = self.tokens.first()?;
+        let (this, rest) = self.split_at(first.length);
+        *self = rest;
+        let inside = || {
+            let end = this.tokens.len().saturating_sub(usize::from(first.closed));
+            Self {
+                text: this.text,
+                tokens: this.tokens.get(1..end).unwrap_or_default(),
+            }
+        };
+        Some(match &first.kind {
+            TokenKind::Function(name) => Value::Function(name, inside()),
+            TokenKind::Open(bracket) => Value::Block(*bracket, inside()),
+            kind => Value::Token(kind),
+        })
+    }
+}

@@ -70,6 +70,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "otf-browser-css"
+version = "0.0.0"
+
+[[package]]
 name = "otf-browser-dom"
 version = "0.0.0"
 
@@ -78,6 +82,7 @@ name = "otf-browser-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "otf-browser-css",
  "otf-browser-dom",
  "otf-browser-html",
  "otf-browser-page",

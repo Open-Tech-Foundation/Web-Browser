@@ -14,3 +14,5 @@
 - The HTML tree builder and the document tree. Pages that are too large or too
   deep stop with an error. It passes the tree-construction tests of Web Platform
   Tests, except for scripts, quirks mode and `<selectedcontent>`.
+- The CSS parser: tokens, rules, declarations and `An+B`, with a fuzz target. It
+  passes css-parsing-tests, brought up to date with the standard.
