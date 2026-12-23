@@ -1,0 +1,27 @@
+# cargo-deny: the supply-chain gate. Run as `tsr deny`.
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+# A licence is added here when a dependency first brings it.
+version = 2
+confidence-threshold = 0.9
+allow = ["AGPL-3.0-only"]
+private = { ignore = false }
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# Path dependencies between our own crates are not wildcards.
+allow-wildcard-paths = true
+# Every crate that may be in the graph. An outside one needs an entry in
+# docs/DECISIONS.md first.
+allow = ["otf-browser", "otf-browser-os"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

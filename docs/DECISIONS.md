@@ -173,10 +173,20 @@ sandboxed network process.
 2026-12-24. As the OTF website lists it, and as the repository was created.
 *To settle before outside contributions arrive:* parts moved to their own projects
 would use Apache-2.0, like the other engine crates.
+*Precisely:* `AGPL-3.0-only`, without "or any later version".
 
 ## D30: A new repository named `Web-Browser`
 2026-12-24. `Open-Tech-Foundation/Web-Browser` on GitHub, started empty. It shares
 no history with the archived Chromium-based browser.
+
+## D31: A program for each kind of process
+2026-12-24. Three executables: `otf-browser`, and helpers for pages and
+the network. ARCHITECTURE §2 says the browser process does not contain the code that
+reads web pages. With one executable that starts in different roles, that code would
+be in it all the same, for an attacker to use, and no check could show otherwise.
+*Rejected:* one executable, which is simpler to install and start.
+*Cost:* three files that must always be of the same version; each refuses to talk to
+another version. Shared code is on disk three times.
 
 ---
 

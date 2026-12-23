@@ -12,7 +12,7 @@ tests are written into the spec and architecture, and approved, before its code.
 
 | Milestone | Result | Status |
 |---|---|---|
-| [M0](#m0-foundations) | Repository, checks, first answers | — |
+| [M0](#m0-foundations) | Repository, checks, first answers | Started |
 | [M1](#m1-window-and-interface) | A window with a working tab strip and address bar | — |
 | [M2](#m2-processes-and-sandbox) | Sandboxed processes that talk safely | — |
 | [M3](#m3-network) | Loads pages over HTTPS | — |
@@ -36,12 +36,13 @@ through every process comes before any part is complete.
 
 ## M0: Foundations
 
-- [x] Decide D1 to D30
+- [x] Decide D1 to D31
 - [x] Create the repository, with the licence
-- [ ] Workspace, lints, `deny.toml`, `tasks.toml`, CI and release tooling, as in
-  the other repositories
-- [ ] A check that `unsafe` appears only in `otf-browser-os`, and that the browser
+- [x] Workspace, lints, `deny.toml`, `tasks.toml` and CI, as in the other
+  repositories
+- [x] A check that `unsafe` appears only in `otf-browser-os`, and that the browser
   process does not link the page crates
+- [x] A test that breaks each of these rules, and sees the checks notice
 - [ ] A Web Platform Tests runner, with an empty list of tests that must pass
 - [ ] A fuzzing setup, and a set of saved real pages for measuring
 - [ ] Agree the changes other projects need ([ARCHITECTURE §3.2](ARCHITECTURE.md#32-work-needed-in-other-otf-projects))
@@ -69,6 +70,7 @@ CPU; and a rebuild with 40 tabs fits in one 60 Hz frame on the benchmark machine
 
 - [ ] Write the exact permissions of each process
 - [ ] `otf-browser-ipc`: messages, limits, flow control, with a fuzz target
+- [ ] A program for each kind of process, refusing any other version
 - [ ] Starting, identifying, ending and restarting processes
 - [ ] Shared memory for pixels, with sealed sizes
 - [ ] seccomp, Landlock, namespaces and resource limits
@@ -170,6 +172,7 @@ or title; and private or forgotten sites leave nothing on disk.
 - [ ] A security review of the message layer, sandbox and network process by a
   person who did not write them
 - [ ] A privacy review against [SPEC §6.3](SPEC.md#63-data-flows)
+- [ ] Release tooling, as in the other repositories
 - [ ] Linux packages, with the sandbox working on the supported distributions
 - [ ] Documentation, known gaps, and how to report a vulnerability
 - [ ] ⚠️ **The screen reader notice** in the README, on the download page and in the

@@ -107,13 +107,13 @@ own project once it is stable.
 
 | Crate | Role | Process |
 |---|---|---|
-| `otf-browser` | The program: starts the right process | All |
+| `otf-browser` | **Program.** The one the user starts; it starts the others | Browser |
 | `otf-browser-core` | Tabs, navigation, permissions, workspaces, privacy rules | Browser |
 | `otf-browser-app` | The browser's screens: tab strip, address bar, settings | Browser |
 | `otf-browser-ui`, `-ui-macros` | Interface layer and the `jsx!` macro | Browser |
 | `otf-browser-store` | Encrypted storage over edb | Browser |
-| `otf-browser-net` | Network process: request rules, tracker blocking, cache | Network |
-| `otf-browser-page` | Page process: runs the pipeline of [§4](#4-page-pipeline) | Page |
+| `otf-browser-net` | **Program.** Network process: request rules, tracker blocking, cache | Network |
+| `otf-browser-page` | **Program.** Page process: runs the pipeline of [§4](#4-page-pipeline) | Page |
 | `otf-browser-html` | HTML tokeniser and tree builder | Page |
 | `otf-browser-dom` | Node tree, events, ARIA | Page |
 | `otf-browser-css` | CSS tokeniser and parser, selectors | Page |
@@ -126,7 +126,11 @@ own project once it is stable.
 
 `html`, `css`, `dom`, `style`, `layout` and `paint` do no I/O and know nothing of
 processes, so each can be tested and fuzzed alone. The browser process does not
-link them; CI checks this.
+link them: each kind of process is a program of its own
+([D31](DECISIONS.md#d31-a-program-for-each-kind-of-process)). `tsr crates` checks this table, and rule R7.
+
+A crate is added by the milestone that builds it. All stay unpublished until one
+moves to a project of its own.
 
 ### 3.1 Reused from OTF
 

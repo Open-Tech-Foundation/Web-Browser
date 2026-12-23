@@ -29,4 +29,5 @@ How the browser is checked. Which checks gate which milestone is in
 ## Tasks
 
 Every check is a [tsr](https://tsr.opentechf.org) task, and CI runs the same ones.
-`tsr --list` shows them.
+`tsr --list` shows them. `tsr checks:test` breaks the rules on purpose, to see that
+the checks notice; a new check gets a case there.

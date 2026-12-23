@@ -1,0 +1,56 @@
+# Virtual workspace root for OTF Web Browser.
+#
+# The crates, the process each belongs to and what may depend on what are in
+# docs/ARCHITECTURE.md §3. `tsr crates` enforces it. A crate is added by the
+# milestone that builds it.
+[workspace]
+resolver = "3"
+members = [
+    "crates/otf-browser",
+    "crates/otf-browser-os",
+]
+
+[workspace.package]
+# `release` never publishes 0.0.0. The first release sets the real version.
+version = "0.0.0"
+edition = "2024"
+# The organisation's one Rust version, as in Fonts and 2D-Engine.
+rust-version = "1.98.1"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Open-Tech-Foundation/Web-Browser"
+authors = ["Open Tech Foundation <https://opentechf.org> and its contributors"]
+publish = false
+
+# An outside dependency needs an entry in docs/DECISIONS.md first.
+[workspace.dependencies]
+
+[workspace.lints.rust]
+missing_docs = "deny"
+# `forbid` in every crate but otf-browser-os (rule R7), which allows it for each
+# item that needs it, with a reason. `tsr crates` checks both.
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+# Malformed input is an error, never a panic (rule R5). Tests opt back in where
+# clippy.toml allows it.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+# Sizes and numbers from outside use checked conversion.
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+# Each unsafe operation is explained, and stands alone.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+allow_attributes_without_reason = "deny"
+
+# A wrong size must stop the process, not wrap around.
+[profile.release]
+overflow-checks = true

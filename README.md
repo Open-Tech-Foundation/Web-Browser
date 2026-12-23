@@ -128,11 +128,12 @@ crates are listed in [ARCHITECTURE.md](docs/ARCHITECTURE.md#3-crates).
 
 ```sh
 tsr --list       # every task
-tsr ci           # what a change must pass; today, the documents' links and numbers
+tsr ci           # what a change must pass: documents, crate rules, fmt, clippy, tests
+tsr deny         # supply chain: licences, advisories, allowed crates (cargo-deny)
 ```
 
-Tasks are defined in `tasks.toml` and run with [tsr](https://tsr.opentechf.org).
-Build tasks arrive with [milestone M0](docs/PLAN.md#m0-foundations).
+Requires Rust 1.98.1+ and Python 3. Tasks are defined in `tasks.toml` and run with
+[tsr](https://tsr.opentechf.org).
 
 The earlier, Chromium-based browser is archived and shares no code with this one.
 

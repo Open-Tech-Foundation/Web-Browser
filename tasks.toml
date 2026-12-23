@@ -7,15 +7,52 @@
 #   tsr --list            what there is
 #   tsr ci                what a pull request must pass
 #   tsr <task> --dry-run  print the command, run nothing
-#
-# The Rust tasks (fmt, clippy, test, doc, deny, fuzz) come with the workspace,
-# in milestone M0.
+
+# Warnings are failures. The lint policy lives in the workspace manifest; this
+# makes it binding rather than advisory, locally exactly as in CI.
+[env]
+RUSTFLAGS = "-D warnings"
+
+[tasks.fmt]
+run = "cargo fmt --all --check"
+
+[tasks.clippy]
+run = "cargo clippy --workspace --all-targets --locked"
+
+[tasks.test]
+run = "cargo test --workspace --lib --bins --tests --examples --locked"
+
+[tasks."test:doc"]
+run = "cargo test --workspace --doc --locked"
+
+# `missing_docs = "deny"` fails an undocumented public item; this also catches
+# broken intra-doc links.
+[tasks.doc]
+run = "cargo doc --workspace --no-deps --locked"
+env = { RUSTDOCFLAGS = "-D warnings" }
+
+# The oldest Rust that builds it, the same as OTF's other projects.
+[tasks.msrv]
+run = "rustup toolchain install 1.98.1 --profile minimal && cargo +1.98.1 check --workspace --locked"
+
+# Advisories, licences, sources, and the list of crates allowed in.
+[tasks.deny]
+run = "cargo deny --locked check"
+
+# What each process may contain, and where `unsafe` may be (docs/ARCHITECTURE.md).
+[tasks.crates]
+run = "python3 -I scripts/check-crates.py"
 
 # Links, anchors, section numbers, and decision, question, milestone and rule
 # numbers.
 [tasks."docs:check"]
 run = "python3 -I scripts/check-docs.py"
 
-# What a pull request must pass.
+# Breaks each rule on purpose, to see that `crates` and `docs:check` notice.
+[tasks."checks:test"]
+run = "python3 -I scripts/test-checks.py"
+
+# What a pull request must pass, needing nothing beyond a Rust toolchain and
+# Python. `msrv` and `deny` need extra tools, and run as their own CI jobs.
 [tasks.ci]
-deps = ["docs:check"]
+deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "doc"]
