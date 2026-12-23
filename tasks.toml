@@ -31,6 +31,14 @@ run = "cargo test --workspace --doc --locked"
 run = "cargo doc --workspace --no-deps --locked"
 env = { RUSTDOCFLAGS = "-D warnings" }
 
+# The html5lib tokeniser tests, whole and in small pieces. Downloads them once.
+[tasks."test:html5lib"]
+run = "python3 -I scripts/check-html5lib.py"
+
+# Writes the table of named character references again, from the standard's list.
+[tasks.entities]
+run = "python3 -I scripts/make-entities.py"
+
 # The oldest Rust that builds it, the same as OTF's other projects.
 [tasks.msrv]
 run = "rustup toolchain install 1.98.1 --profile minimal && cargo +1.98.1 check --workspace --locked"
@@ -52,7 +60,12 @@ run = "python3 -I scripts/check-docs.py"
 [tasks."checks:test"]
 run = "python3 -I scripts/test-checks.py"
 
-# What a pull request must pass, needing nothing beyond a Rust toolchain and
-# Python. `msrv` and `deny` need extra tools, and run as their own CI jobs.
+# Every fuzz target for 30 seconds, side by side. Needs a nightly toolchain and
+# cargo-fuzz.
+[tasks.fuzz]
+run = "./scripts/fuzz.sh"
+
+# What a pull request must pass, needing nothing beyond a Rust toolchain, Python
+# and, the first time, a network for the html5lib tests. `msrv`, `deny` and `fuzz` need extra tools, and run as their own CI jobs.
 [tasks.ci]
-deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "doc"]
+deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "doc"]

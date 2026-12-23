@@ -36,7 +36,7 @@ through every process comes before any part is complete.
 
 ## M0: Foundations
 
-- [x] Decide D1 to D31
+- [x] Decide D1 to D33
 - [x] Create the repository, with the licence
 - [x] Workspace, lints, `deny.toml`, `tasks.toml` and CI, as in the other
   repositories
@@ -98,13 +98,18 @@ page process that hangs or crashes leaves the interface working.
 
 A thin path through everything, not a complete one.
 
-- [ ] `otf-browser-html`: the full tokeniser and tree builder of the HTML Standard
+- [x] `otf-browser-html`: the full tokeniser of the HTML Standard. Built early: it
+  waits for nothing else
+- [x] Its fuzz target
+- [ ] `otf-browser-html`: the tree builder
+- [ ] UTF-8 decoding, and the error page for other encodings
 - [ ] `otf-browser-dom`: nodes, attributes, text, ARIA kept
 - [ ] Minimal style and layout: the built-in stylesheet, block and inline
 - [ ] Paint to pixels, page to tab
 - [ ] Links, scrolling, back and forward, reload, error pages
 
-*Done when:* the `html5lib` tree-construction tests pass, except scripting; and a
+*Done when:* the tree-construction tests of `html5lib`, now part of Web Platform
+Tests, pass, except scripting; and a
 plain article on a real HTTPS site can be opened, read, scrolled and followed to its
 links, without its own styling.
 

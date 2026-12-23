@@ -188,6 +188,23 @@ be in it all the same, for an attacker to use, and no check could show otherwise
 *Cost:* three files that must always be of the same version; each refuses to talk to
 another version. Shared code is on disk three times.
 
+## D32: `libfuzzer-sys`, for fuzzing only
+2026-12-24. The runtime that `cargo fuzz` needs, as in SQLDB and Fonts.
+It lives in a workspace of its own under `fuzz/`, so nothing that ships can use it.
+*Rejected:* only our own random tests. They run on every machine and stay, but they
+do not learn from the code which inputs reach new paths.
+
+## D33: Engines that do not know each other
+2026-12-24. Each engine takes data and gives data; one orchestrator in
+each process knows the order; and a trait stands only where one side must not know
+the other, or a test needs a stand-in. ARCHITECTURE §7 has the parts and the traits.
+Each part can then be built, tested, fuzzed and replaced alone.
+*Rejected:* engines that call each other, as they grew in older browsers: no part can
+be tested or understood alone. *Also rejected:* a trait for every engine. We have one
+layout engine, and an interface made for a second would only hide the first.
+*Cost:* data is passed on where a shared, changeable structure would be quicker to
+write.
+
 ---
 
 ## Open questions

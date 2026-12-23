@@ -241,3 +241,77 @@ profile/
   The key is held by the system's keychain ([Q6](DECISIONS.md#open-questions)).
 - Site file names do not reveal the site.
 - Deleting a workspace deletes its folder.
+
+## 7. Boundaries
+
+What each part is responsible for, how parts meet, and who runs them. The reasons
+are in [D33](DECISIONS.md#d33-engines-that-do-not-know-each-other).
+
+### 7.1 Rules
+
+- **One owner.** Each piece of state belongs to one part. Others read it, or ask its
+  owner to change it.
+- **Engines do not call each other.** An engine takes data and gives data. Only an
+  orchestrator knows the order: `otf-browser-page` in a page process, `otf-browser`
+  in the browser process.
+- **A trait only where it earns its place:** where an engine must not know what is
+  on the other side, or a test needs a stand-in. Everything else is plain types and
+  functions.
+- **Types of other projects stay inside one crate.** Replacing es-engine or edb must
+  not reach beyond the crate that wraps it.
+- **Nothing hidden goes in.** Engines are given the time, sizes and settings; they
+  never ask the system. The same input always gives the same output (R9).
+
+### 7.2 Page process
+
+| Part | Owns | Takes | Gives | Never |
+|---|---|---|---|---|
+| `html` | The rules of HTML | Text, in pieces | Calls that build a tree | Knows the DOM; runs a script |
+| `dom` | The document | Changes, from the parser and scripts | The tree, and a list of what changed | Knows styles or positions |
+| `css` | The rules of CSS syntax and selectors | Text of style sheets | Style sheets; whether a selector matches | Decides which rule wins |
+| `style` | Which rule wins, computed values | Tree, style sheets, changes | A style for each element, and what to lay out or redraw | Computes positions |
+| `layout` | Boxes and positions | Tree, styles, window size, image sizes | Read-only boxes; what is at a point | Looks at element names or colours |
+| `paint` | Drawing order | Boxes, styles, images | A 2D-Engine scene | Moves a box |
+| `script` | The JavaScript engine and its objects | Scripts, events | Changes to the DOM, requests to the page | Shows es-engine's types |
+| `page` | **The order of things** | Messages, input, time | Pixels and requests | Holds a rule of HTML, CSS or layout |
+
+`html`, `css` and `dom` depend on none of the others. `style` uses `css` and `dom`;
+`layout` uses `dom` and `style`; `paint` uses `layout` and `style`; `script` uses
+`dom`; `page` uses all. `tsr crates` checks this.
+
+### 7.3 Browser and network processes
+
+| Part | Owns | Takes | Gives | Never |
+|---|---|---|---|---|
+| `core` | Tabs, navigation, permissions, workspaces | Events | Commands: load, ask, store, close | Does I/O; draws |
+| `app` | What the screens look like | The state of `core` | A UI tree; actions | Decides a permission |
+| `ui` | Focus, cursor, scrolling, animation | A UI tree, input | Pixels, actions | Knows what a tab is |
+| `store` | Files, encryption | Values to keep | Values kept | Decides what is kept |
+| `otf-browser` | **The order of things**; the other processes | Messages, input, time | Messages, windows | Holds a rule of its own |
+| `net` | Connections, cache | Requests that `core` allowed | Responses | Decides who may ask |
+
+`core` is a state machine: an event goes in, commands come out. So every privacy and
+security rule can be tested without a window, a network or a second process.
+
+### 7.4 Traits
+
+| Trait | Belongs to | Real one | In tests |
+|---|---|---|---|
+| `TreeSink`: build a tree | `html` | `page`, with `dom` | Prints the tree |
+| `Element`: what a selector asks | `css` | `style`, with `dom` | A small tree |
+| `TextMeasure`: shape and measure text | `layout` | `page`, with Fonts | Every character as wide as the next |
+| `Host`: load, navigate, show | `page` | Messages to the browser process | In memory |
+| `Window`: show pixels, read input | `ui` | `otf-browser`, with `os` | An image, and scripted input |
+
+### 7.5 One update of a page
+
+```text
+messages, input ─> parse ─> scripts ─> style ─> layout ─> paint ─> pixels
+```
+
+- One pass, in this order. A step with nothing to do is skipped, and with nothing
+  at all to do the process sleeps (R11).
+- No step goes back. The one exception is a script that asks for a position: style
+  and layout then run early.
+- Parsing and scripts stop after a slice of time, so that input is never kept
+  waiting.

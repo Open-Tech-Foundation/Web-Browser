@@ -22,12 +22,15 @@ def edit(path, change):
 
 def add_crate(root, name, deps=(), body="#![forbid(unsafe_code)]\n"):
     folder = root / "crates" / name
+    # In place of the real one, if there is one.
+    shutil.rmtree(folder, ignore_errors=True)
     (folder / "src").mkdir(parents=True)
     source = (root / "crates/otf-browser-os/Cargo.toml").read_text()
     manifest = source.replace('name = "otf-browser-os"', f'name = "{name}"')
     (folder / "Cargo.toml").write_text(manifest)
     (folder / "src/lib.rs").write_text(f"//! Test.\n{body}")
-    edit(root / "Cargo.toml", lambda t: t.replace("members = [", f'members = [\n    "crates/{name}",', 1))
+    if f'"crates/{name}"' not in (root / "Cargo.toml").read_text():
+        edit(root / "Cargo.toml", lambda t: t.replace("members = [", f'members = [\n    "crates/{name}",', 1))
     for dep in deps:
         depend(root, name, dep)
 
@@ -51,6 +54,11 @@ def page_code_in_browser_indirectly(root):
 
 def io_in_layout(root):
     add_crate(root, "otf-browser-layout", ["otf-browser-os"])
+
+
+def engine_uses_wrong_engine(root):
+    add_crate(root, "otf-browser-dom")
+    add_crate(root, "otf-browser-html", ["otf-browser-dom"])
 
 
 def unknown_crate(root):
@@ -80,6 +88,9 @@ def allowed(root):
     """What must pass: a page crate on shared code, and tests that go further."""
     add_crate(root, "otf-browser-html")
     add_crate(root, "otf-browser-page", ["otf-browser-html", "otf-browser-os"])
+    add_crate(root, "otf-browser-dom")
+    add_crate(root, "otf-browser-style", ["otf-browser-dom"])
+    add_crate(root, "otf-browser-layout", ["otf-browser-style"])
     edit(root / "crates/otf-browser/Cargo.toml", lambda t: t.replace(
         "[lints]", '[dev-dependencies.otf-browser-html]\npath = "../otf-browser-html"\n\n[lints]', 1))
 
@@ -97,6 +108,7 @@ CASES = [
     (CRATES, page_code_in_browser, [r"otf-browser: .*cannot depend on otf-browser-html"]),
     (CRATES, page_code_in_browser_indirectly, [r"otf-browser: .*cannot depend on otf-browser-html"]),
     (CRATES, io_in_layout, [r"otf-browser-layout: does no I/O"]),
+    (CRATES, engine_uses_wrong_engine, [r"otf-browser-html: cannot depend on otf-browser-dom"]),
     (CRATES, unknown_crate, [r"otf-browser-misc: not in ARCHITECTURE"]),
     (CRATES, no_forbid, [r"otf-browser: src/main\.rs: no #!\[forbid"]),
     (CRATES, forbid_in_comment, [r"otf-browser: src/main\.rs: no #!\[forbid"]),

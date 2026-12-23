@@ -21,6 +21,9 @@ How the browser is checked. Which checks gate which milestone is in
 
 - Every bug gets a test that fails before its fix.
 - Random tests run from a seed, so a failure can be replayed exactly.
+- Test suites of others are downloaded at a fixed version and checked by their hash,
+  not kept here. A test left out or corrected is counted, with its reason, in every
+  run.
 - Never weaken a test or replace a reference image to make a change pass. A new
   image needs a reason in the commit.
 - Any number in a document comes from a committed script. The exception is

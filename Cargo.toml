@@ -7,6 +7,7 @@
 resolver = "3"
 members = [
     "crates/otf-browser",
+    "crates/otf-browser-html",
     "crates/otf-browser-os",
 ]
 

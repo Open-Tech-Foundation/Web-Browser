@@ -19,7 +19,7 @@ wildcards = "deny"
 allow-wildcard-paths = true
 # Every crate that may be in the graph. An outside one needs an entry in
 # docs/DECISIONS.md first.
-allow = ["otf-browser", "otf-browser-os"]
+allow = ["otf-browser", "otf-browser-html", "otf-browser-os"]
 
 [sources]
 unknown-registry = "deny"

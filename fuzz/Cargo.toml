@@ -1,0 +1,24 @@
+[package]
+name = "otf-browser-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: cargo-fuzz builds on nightly with sanitizer flags, which
+# must not leak into the main workspace's build.
+[workspace]
+
+[dependencies]
+# The fuzzing runtime, never shipped (D32).
+libfuzzer-sys = "0.4.13"
+otf-browser-html = { path = "../crates/otf-browser-html" }
+
+[[bin]]
+name = "html_tokenizer"
+path = "fuzz_targets/html_tokenizer.rs"
+test = false
+doc = false
+bench = false

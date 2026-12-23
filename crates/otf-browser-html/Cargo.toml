@@ -1,0 +1,13 @@
+[package]
+name = "otf-browser-html"
+description = "HTML parsing for OTF Web Browser, by the HTML Standard."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

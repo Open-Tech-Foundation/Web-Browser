@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Check the crates against docs/ARCHITECTURE.md: what may depend on what (§3),
-and where `unsafe` may be (R7).
+"""Check the crates against docs/ARCHITECTURE.md: what may depend on what (§3
+and §7.2), and where `unsafe` may be (R7).
 
     scripts/check-crates.py [root]
 
@@ -28,6 +28,16 @@ GROUP = {name: group for group, names in GROUPS.items() for name in names}
 # These do no I/O and know nothing of processes.
 PURE = {"otf-browser-html", "otf-browser-dom", "otf-browser-css", "otf-browser-style",
         "otf-browser-layout", "otf-browser-paint"}
+# Which engines an engine may use (§7.2), directly or not. `page` runs them all.
+ENGINES = {
+    "html": set(), "css": set(), "dom": set(),
+    "style": {"css", "dom"},
+    "layout": {"css", "dom", "style"},
+    "paint": {"css", "dom", "style", "layout"},
+    "script": {"dom"},
+}
+ENGINES = {f"otf-browser-{name}": {f"otf-browser-{used}" for used in uses}
+           for name, uses in ENGINES.items()}
 MAY_BE_UNSAFE = "otf-browser-os"
 
 errors = []
@@ -70,6 +80,8 @@ for member in sorted(members):
                 found.append(f"runs in the {group} process, so it cannot depend on {other} ({to})")
             elif name in PURE and to == "shared":
                 found.append(f"does no I/O, so it cannot depend on {other}")
+            elif to == "page" and name in ENGINES and other not in ENGINES[name]:
+                found.append(f"cannot depend on {other} (ARCHITECTURE §7.2)")
 
     manifest = (folder / "Cargo.toml").read_text()
     if not re.search(r"^\[lints\]\nworkspace = true$", manifest, re.M):
