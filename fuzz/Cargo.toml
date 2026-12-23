@@ -18,6 +18,7 @@ otf-browser-css = { path = "../crates/otf-browser-css" }
 otf-browser-dom = { path = "../crates/otf-browser-dom" }
 otf-browser-html = { path = "../crates/otf-browser-html" }
 otf-browser-page = { path = "../crates/otf-browser-page" }
+otf-browser-style = { path = "../crates/otf-browser-style" }
 
 [[bin]]
 name = "html_tokenizer"
@@ -36,6 +37,13 @@ bench = false
 [[bin]]
 name = "css_syntax"
 path = "fuzz_targets/css_syntax.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "css_selectors"
+path = "fuzz_targets/css_selectors.rs"
 test = false
 doc = false
 bench = false

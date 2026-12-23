@@ -26,6 +26,16 @@ version = "0.0.0"
 name = "otf-browser-page"
 version = "0.0.0"
 dependencies = [
+ "otf-browser-css",
  "otf-browser-dom",
  "otf-browser-html",
+ "otf-browser-style",
+]
+
+[[package]]
+name = "otf-browser-style"
+version = "0.0.0"
+dependencies = [
+ "otf-browser-css",
+ "otf-browser-dom",
 ]

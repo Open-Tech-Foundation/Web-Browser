@@ -26,6 +26,7 @@ allow = [
     "otf-browser-html",
     "otf-browser-os",
     "otf-browser-page",
+    "otf-browser-style",
 ]
 
 [sources]

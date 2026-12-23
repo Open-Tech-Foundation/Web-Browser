@@ -13,5 +13,9 @@ publish.workspace = true
 otf-browser-dom.workspace = true
 otf-browser-html.workspace = true
 
+[dev-dependencies]
+otf-browser-css.workspace = true
+otf-browser-style.workspace = true
+
 [lints]
 workspace = true

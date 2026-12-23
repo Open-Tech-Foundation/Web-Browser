@@ -117,7 +117,9 @@ without its own styling.
 
 - [x] `otf-browser-css`: tokeniser and parser, and their fuzz target. Built early, as
   the HTML parser was
-- [ ] `otf-browser-css`: selectors, media queries
+- [x] `otf-browser-css`: selectors, with their fuzz target, and `otf-browser-style`
+  answering them from the document. Built early too
+- [ ] `otf-browser-css`: media queries, `@namespace`
 - [ ] `otf-browser-style`: cascade, layers, nesting, custom properties, `calc()`,
   inheritance
 - [ ] `otf-browser-dom` lists what changed, for incremental style
@@ -211,6 +213,7 @@ article, and change a setting, with Orca and without help. Then remove the notic
 
 - [ ] Form controls, on the shared text editing code; which form a control belongs to;
   `<selectedcontent>`
+- [ ] Selectors such as `:checked` go by what the user did, not only by the HTML
 - [ ] Sending forms, uploads, removing photo metadata
 - [ ] **Keep** a site; cookies on disk
 - [ ] Clear warnings for passwords; no saved passwords yet

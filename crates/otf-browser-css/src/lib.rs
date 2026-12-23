@@ -1,4 +1,4 @@
-//! Reads CSS, by the CSS Syntax Module.
+//! Reads CSS, and matches its selectors.
 //!
 //! [`Source`] turns text into tokens, once. All else are views of those: the
 //! [rules](Values::rules) of a style sheet, the [contents](Values::contents) of a
@@ -6,8 +6,11 @@
 //! for, so blocks inside blocks need no recursion here, and a rule that nobody
 //! wants costs nothing.
 //!
-//! This is syntax only: which properties, selectors and at-rules there are is for
-//! those who read the values. It does no I/O.
+//! A [`SelectorList`] tells which elements a rule is for. It asks them through
+//! [`Element`], so it does not know what a document is made of.
+//!
+//! Which properties and at-rules there are, and which rule wins, is not known here.
+//! It does no I/O.
 //!
 //! ```
 //! use otf_browser_css::{Content, Rule, Source};
@@ -26,13 +29,18 @@
 
 #![forbid(unsafe_code)]
 
+mod matching;
 mod nth;
+mod selector;
+mod selector_parser;
 mod syntax;
 mod token;
 mod tokenizer;
 mod values;
 
+pub use matching::{Context, Element};
 pub use nth::Nth;
+pub use selector::{Direction, Parent, PseudoElement, Selector, SelectorList, Specificity, State};
 pub use syntax::{
     AtRule, Content, Contents, Declaration, Declarations, QualifiedRule, Rule, Rules,
 };

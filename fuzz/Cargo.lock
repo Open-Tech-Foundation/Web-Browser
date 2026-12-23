@@ -86,6 +86,7 @@ dependencies = [
  "otf-browser-dom",
  "otf-browser-html",
  "otf-browser-page",
+ "otf-browser-style",
 ]
 
 [[package]]
@@ -98,6 +99,14 @@ version = "0.0.0"
 dependencies = [
  "otf-browser-dom",
  "otf-browser-html",
+]
+
+[[package]]
+name = "otf-browser-style"
+version = "0.0.0"
+dependencies = [
+ "otf-browser-css",
+ "otf-browser-dom",
 ]
 
 [[package]]

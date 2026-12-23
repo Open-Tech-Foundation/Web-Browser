@@ -16,3 +16,7 @@
   Tests, except for scripts, quirks mode and `<selectedcontent>`.
 - The CSS parser: tokens, rules, declarations and `An+B`, with a fuzz target. It
   passes css-parsing-tests, brought up to date with the standard.
+- CSS selectors: which are valid, how specific they are, and which elements they
+  match, also in nested rules. A budget ends those that ask for too much work, and
+  `:visited` never matches, so that a page cannot learn where the user has been.
+  They pass the selector tests of Web Platform Tests that need no scripts.

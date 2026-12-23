@@ -12,9 +12,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent.resolve()
-COMMIT = "ec7edc53e50c2a4068c288a6149747d318341f7c"
-WPT = ROOT / "target/wpt"
+sys.path.insert(0, str(Path(__file__).parent))
+sys.dont_write_bytecode = True
+import wpt
+
 FOLDER = "html/syntax/parsing/resources"
 
 # Tests that must fail, since we do something else on purpose or not yet. One that
@@ -32,22 +33,6 @@ DIFFERENT = {
     "<select><button><selectedcontent></button><option>X<option>Y": SELECTED,
     "<select><button><selectedcontent></button><option>X<option selected>Y": SELECTED,
 }
-
-
-def git(*args):
-    subprocess.run(["git", "-C", WPT, *args], check=True, stdout=subprocess.DEVNULL)
-
-
-# Git checks each file by its hash, up to the commit.
-if not (WPT / ".done").exists() or (WPT / ".done").read_text() != COMMIT + FOLDER:
-    if not (WPT / ".git").exists():
-        WPT.mkdir(parents=True, exist_ok=True)
-        git("init", "--quiet", "--object-format=sha1")
-        git("remote", "add", "origin", "https://github.com/web-platform-tests/wpt.git")
-    git("sparse-checkout", "set", FOLDER)
-    git("fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", COMMIT)
-    git("checkout", "--quiet", "--detach", COMMIT)
-    (WPT / ".done").write_text(COMMIT + FOLDER)
 
 
 def tests(path):
@@ -70,7 +55,7 @@ def tests(path):
 
 left_out = Counter()
 cases = []
-for path in sorted((WPT / FOLDER).glob("*.dat")):
+for path in sorted((wpt.fetch() / FOLDER).glob("*.dat")):
     for test in tests(path):
         source = "\n".join(test["data"])
         # An empty line ends each test.
@@ -91,7 +76,7 @@ for path in sorted((WPT / FOLDER).glob("*.dat")):
 
 run = subprocess.run(
     ["cargo", "run", "--quiet", "--locked", "--release", "-p", "otf-browser-page", "--example", "tree"],
-    cwd=ROOT, input="".join(f"{case[2]}\n" for case in cases), stdout=subprocess.PIPE, encoding="utf-8")
+    cwd=wpt.ROOT, input="".join(f"{case[2]}\n" for case in cases), stdout=subprocess.PIPE, encoding="utf-8")
 if run.returncode:
     sys.exit(run.returncode)
 results = run.stdout.split("\n")[:-1]

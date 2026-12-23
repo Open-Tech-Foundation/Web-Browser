@@ -89,6 +89,9 @@ Documents must be UTF-8 ([D26](DECISIONS.md#d26-utf-8-only)).
 | Anchor positioning, view transitions, scroll-driven animations | 3 |
 | Vendor-prefixed properties | Never |
 
+`:empty` does not match an element with white space in it. Selectors 4 says it should,
+but Web Platform Tests expect otherwise. `@namespace` is not supported yet.
+
 ### 2.3 JavaScript (stage 2)
 
 - The engine is OTF's **es-engine**: strict mode only, no JIT.
@@ -190,6 +193,7 @@ size class, gets the same answers on every machine.
 | Drawing (canvas, text) | Identical output on every machine: drawn on the CPU |
 | Time zone | UTC |
 | Clock | Coarse, the same steps for everyone |
+| Visited links | Never told: `:visited` matches nothing, and every link matches `:link` |
 | Language, user agent | One fixed value each ([Q2](DECISIONS.md#open-questions)) |
 | Colour scheme, reduced motion, contrast | Fixed defaults; the user may share the real one, per site |
 | Processor, memory, GPU, battery, sensors, devices | Not available, or one fixed value |
@@ -341,6 +345,7 @@ builds each part.
 |---|---|
 | Response size, header size, redirects, open connections | M3 |
 | DOM nodes: 1,000,000. Elements open inside each other: 1,024. Attributes added to an element by later tags: until it has 1,000. Attributes copied for unclosed formatting: 64 MiB | M4 |
+| Selectors inside each other, by functions or nested rules: 32 | M5 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

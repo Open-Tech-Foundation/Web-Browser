@@ -12,6 +12,7 @@ members = [
     "crates/otf-browser-html",
     "crates/otf-browser-os",
     "crates/otf-browser-page",
+    "crates/otf-browser-style",
 ]
 
 [workspace.package]
@@ -27,8 +28,10 @@ publish = false
 
 # An outside dependency needs an entry in docs/DECISIONS.md first.
 [workspace.dependencies]
+otf-browser-css = { path = "crates/otf-browser-css" }
 otf-browser-dom = { path = "crates/otf-browser-dom" }
 otf-browser-html = { path = "crates/otf-browser-html" }
+otf-browser-style = { path = "crates/otf-browser-style" }
 
 [workspace.lints.rust]
 missing_docs = "deny"

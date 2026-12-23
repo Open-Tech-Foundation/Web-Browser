@@ -97,6 +97,28 @@ impl<'a> Values<'a> {
         is
     }
 
+    /// Whether this token is anywhere in them, in brackets or not.
+    #[must_use]
+    pub fn contains(&self, kind: &TokenKind) -> bool {
+        self.tokens.iter().any(|token| token.kind == *kind)
+    }
+
+    /// Whether they are what the standard calls any value: without closing brackets
+    /// that close nothing, and without strings and addresses that are broken.
+    #[must_use]
+    pub fn is_any_value(&self) -> bool {
+        let mut closed = 0_usize;
+        let mut closing = 0_usize;
+        for token in self.tokens {
+            match token.kind {
+                TokenKind::BadString | TokenKind::BadUrl => return false,
+                TokenKind::Close(_) => closing = closing.saturating_add(1),
+                _ => closed = closed.saturating_add(usize::from(token.closed)),
+            }
+        }
+        closed == closing
+    }
+
     /// Skips white space.
     pub fn skip_whitespace(&mut self) {
         while self.eat(&TokenKind::Whitespace) {}
