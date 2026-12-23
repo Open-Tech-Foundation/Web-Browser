@@ -36,13 +36,30 @@ pub struct Tag {
     pub self_closing: bool,
 }
 
-/// An attribute of a start tag.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// An attribute of a start tag, or of an element.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Attribute {
-    /// Its name, with ASCII letters in lower case.
+    /// Its namespace. In a tag, always none.
+    pub namespace: AttributeNamespace,
+    /// Its name, without a prefix if it has a namespace. In a tag, ASCII letters
+    /// are in lower case.
     pub name: String,
     /// Its value, with character references replaced. Empty if it has none.
     pub value: String,
+}
+
+/// The namespaces an attribute can have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AttributeNamespace {
+    /// None, as nearly all.
+    #[default]
+    None,
+    /// `xlink:`.
+    XLink,
+    /// `xml:`.
+    Xml,
+    /// `xmlns` and `xmlns:`.
+    Xmlns,
 }
 
 /// A document type declaration.

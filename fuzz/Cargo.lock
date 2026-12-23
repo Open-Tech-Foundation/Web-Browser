@@ -70,16 +70,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "otf-browser-dom"
+version = "0.0.0"
+
+[[package]]
 name = "otf-browser-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "otf-browser-dom",
  "otf-browser-html",
+ "otf-browser-page",
 ]
 
 [[package]]
 name = "otf-browser-html"
 version = "0.0.0"
+
+[[package]]
+name = "otf-browser-page"
+version = "0.0.0"
+dependencies = [
+ "otf-browser-dom",
+ "otf-browser-html",
+]
 
 [[package]]
 name = "r-efi"

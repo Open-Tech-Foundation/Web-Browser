@@ -2,8 +2,9 @@
 //! [HTML Standard](https://html.spec.whatwg.org/multipage/parsing.html),
 //! including its error recovery: every input is a document, and none is an error.
 //!
-//! So far this is the first half, the [`Tokenizer`]: text to tags, text and
-//! comments. The tree builder comes next.
+//! A [`Parser`] turns text into a tree, which it builds through a [`TreeSink`], so
+//! it does not know what the tree is made of. The first half of the work is the
+//! [`Tokenizer`]: text to tags, text and comments.
 //!
 //! It does no I/O and knows nothing of processes. Input arrives in pieces of any
 //! size, and how it is cut never changes the result.
@@ -30,10 +31,17 @@
 mod character_reference;
 mod entities;
 mod error;
+mod foreign;
 mod input;
+mod parser;
+mod shape;
+mod sink;
 mod token;
 mod tokenizer;
+mod tree_builder;
 
 pub use error::{ErrorCode, ParseError};
-pub use token::{Attribute, Doctype, Tag, Token};
+pub use parser::{Context, Options, Parser, Progress};
+pub use sink::{LimitReached, Namespace, TreeSink};
+pub use token::{Attribute, AttributeNamespace, Doctype, Tag, Token};
 pub use tokenizer::{Mode, Tokenizer};

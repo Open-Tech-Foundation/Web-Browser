@@ -297,7 +297,7 @@ security rule can be tested without a window, a network or a second process.
 
 | Trait | Belongs to | Real one | In tests |
 |---|---|---|---|
-| `TreeSink`: build a tree | `html` | `page`, with `dom` | Prints the tree |
+| `TreeSink`: build a tree | `html` | `page`, with `dom` | The real one, printed |
 | `Element`: what a selector asks | `css` | `style`, with `dom` | A small tree |
 | `TextMeasure`: shape and measure text | `layout` | `page`, with Fonts | Every character as wide as the next |
 | `Host`: load, navigate, show | `page` | Messages to the browser process | In memory |

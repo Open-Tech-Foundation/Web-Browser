@@ -145,6 +145,7 @@ fn the_first_of_two_attributes_wins_however_many_there_are() {
             .map(|name| Attribute {
                 name,
                 value: "1".to_owned(),
+                ..Attribute::default()
             })
             .collect();
         let tag = Tag {

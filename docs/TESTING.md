@@ -7,7 +7,7 @@ How the browser is checked. Which checks gate which milestone is in
 
 | Method | What it proves |
 |---|---|
-| **Web Platform Tests** | We follow the standards. A list names the tests that must pass, and only grows. The HTML parser also runs the `html5lib` tests, and scripts test262 |
+| **Web Platform Tests** | We follow the standards. A list names the tests that must pass, and only grows. The HTML tokeniser also runs the `html5lib` tests, and scripts test262 |
 | **Reference images** | Pages and the interface are drawn as approved, with the same bytes on every machine |
 | **Self-consistency** | After random changes to a page, incremental style and layout give the same result as starting again |
 | **Fuzzing** | Every parser of outside bytes, and the message decoder. A panic, hang or passed limit is a failure |
@@ -23,7 +23,7 @@ How the browser is checked. Which checks gate which milestone is in
 - Random tests run from a seed, so a failure can be replayed exactly.
 - Test suites of others are downloaded at a fixed version and checked by their hash,
   not kept here. A test left out or corrected is counted, with its reason, in every
-  run.
+  run. One that we differ from on purpose must fail, or the run does.
 - Never weaken a test or replace a reference image to make a change pass. A new
   image needs a reason in the commit.
 - Any number in a document comes from a committed script. The exception is

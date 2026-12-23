@@ -10,4 +10,7 @@
   contain and where `unsafe` may be.
 - The HTML tokeniser. It passes the html5lib tokeniser tests.
 - What each engine is responsible for and how they meet, checked by `tsr crates`.
-- Fuzzing, with a target for the HTML tokeniser.
+- Fuzzing, with targets for the HTML tokeniser and tree builder.
+- The HTML tree builder and the document tree. Pages that are too large or too
+  deep stop with an error. It passes the tree-construction tests of Web Platform
+  Tests, except for scripts, quirks mode and `<selectedcontent>`.

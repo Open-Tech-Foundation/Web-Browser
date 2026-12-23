@@ -1,0 +1,17 @@
+[package]
+name = "otf-browser-page"
+description = "The page process of OTF Web Browser: runs the engines, in order."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+otf-browser-dom.workspace = true
+otf-browser-html.workspace = true
+
+[lints]
+workspace = true

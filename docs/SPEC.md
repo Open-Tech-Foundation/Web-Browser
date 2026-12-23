@@ -340,7 +340,7 @@ builds each part.
 | Limit | Set in |
 |---|---|
 | Response size, header size, redirects, open connections | M3 |
-| DOM nodes and nesting depth | M4 |
+| DOM nodes: 1,000,000. Elements open inside each other: 1,024. Attributes added to an element by later tags: until it has 1,000. Attributes copied for unclosed formatting: 64 MiB | M4 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

@@ -35,6 +35,10 @@ env = { RUSTDOCFLAGS = "-D warnings" }
 [tasks."test:html5lib"]
 run = "python3 -I scripts/check-html5lib.py"
 
+# The tree-construction tests of Web Platform Tests, the same way.
+[tasks."test:html-tree"]
+run = "python3 -I scripts/check-html-tree.py"
+
 # Writes the table of named character references again, from the standard's list.
 [tasks.entities]
 run = "python3 -I scripts/make-entities.py"
@@ -66,6 +70,6 @@ run = "python3 -I scripts/test-checks.py"
 run = "./scripts/fuzz.sh"
 
 # What a pull request must pass, needing nothing beyond a Rust toolchain, Python
-# and, the first time, a network for the html5lib tests. `msrv`, `deny` and `fuzz` need extra tools, and run as their own CI jobs.
+# and, the first time, a network for the tests of others. `msrv`, `deny` and `fuzz` need extra tools, and run as their own CI jobs.
 [tasks.ci]
-deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "doc"]
+deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "test:html-tree", "doc"]

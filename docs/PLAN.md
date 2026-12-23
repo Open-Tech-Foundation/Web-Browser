@@ -101,23 +101,24 @@ A thin path through everything, not a complete one.
 - [x] `otf-browser-html`: the full tokeniser of the HTML Standard. Built early: it
   waits for nothing else
 - [x] Its fuzz target
-- [ ] `otf-browser-html`: the tree builder
+- [x] `otf-browser-html`: the tree builder, and its fuzz target
 - [ ] UTF-8 decoding, and the error page for other encodings
-- [ ] `otf-browser-dom`: nodes, attributes, text, ARIA kept
+- [x] `otf-browser-dom`: nodes, attributes, text, ARIA kept
 - [ ] Minimal style and layout: the built-in stylesheet, block and inline
 - [ ] Paint to pixels, page to tab
 - [ ] Links, scrolling, back and forward, reload, error pages
 
 *Done when:* the tree-construction tests of `html5lib`, now part of Web Platform
-Tests, pass, except scripting; and a
-plain article on a real HTTPS site can be opened, read, scrolled and followed to its
-links, without its own styling.
+Tests, pass, except scripting, quirks mode and `<selectedcontent>`; and a plain
+article on a real HTTPS site can be opened, read, scrolled and followed to its links,
+without its own styling.
 
 ## M5: CSS
 
 - [ ] `otf-browser-css`: tokeniser, parser, selectors, media queries
 - [ ] `otf-browser-style`: cascade, layers, nesting, custom properties, `calc()`,
   inheritance
+- [ ] `otf-browser-dom` lists what changed, for incremental style
 - [ ] Incremental style, compared with a full recalculation
 - [ ] Fixed values for what CSS can reveal ([SPEC §6.1](SPEC.md#61-fingerprinting))
 - [ ] A list of what each page used and we do not support
@@ -206,7 +207,8 @@ article, and change a setting, with Orca and without help. Then remove the notic
 
 ## M11: Forms and logins
 
-- [ ] Form controls, on the shared text editing code
+- [ ] Form controls, on the shared text editing code; which form a control belongs to;
+  `<selectedcontent>`
 - [ ] Sending forms, uploads, removing photo metadata
 - [ ] **Keep** a site; cookies on disk
 - [ ] Clear warnings for passwords; no saved passwords yet

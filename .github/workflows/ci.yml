@@ -31,6 +31,7 @@ jobs:
       - run: tsr test
       - run: tsr test:doc
       - run: tsr test:html5lib
+      - run: tsr test:html-tree
 
   lint:
     name: fmt, clippy and crates

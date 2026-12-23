@@ -20,8 +20,10 @@ fuzz_target!(|bytes: &[u8]| {
     let html = String::from_utf8_lossy(html);
     let whole = read(mode, [&*html].into_iter());
     let characters: Vec<char> = html.chars().collect();
-    let pieces: Vec<String> =
-        characters.chunks(usize::from(size % 8) + 1).map(|c| c.iter().collect()).collect();
+    let pieces: Vec<String> = characters
+        .chunks(usize::from(size % 8) + 1)
+        .map(|c| c.iter().collect())
+        .collect();
     assert_eq!(whole, read(mode, pieces.iter().map(String::as_str)));
     assert_eq!(whole.0.last(), Some(&Token::EndOfFile));
 });
