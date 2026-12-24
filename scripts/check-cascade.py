@@ -8,7 +8,6 @@ ask for one value. This reads what they expect, and asks our cascade. The tests 
 change a page with scripts cannot be read like this.
 """
 import re
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -16,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.dont_write_bytecode = True
 import wpt
-from wpt import STRING, unquote, without_comments
+from wpt import STRING, normal, unquote, without_comments
 
 # What we do not have yet, by what is in a page.
 UNSUPPORTED = [(re.compile(pattern), reason) for pattern, reason in [
@@ -32,18 +31,10 @@ UNSUPPORTED = [(re.compile(pattern), reason) for pattern, reason in [
 CHANGES = re.compile(r"createElement|innerHTML|\.style\b|setAttribute|setProperty|classList|insertRule|cssRules|"
                      r"adoptedStyleSheets|textContent|removeAttribute|\.append|replaceSync|\.disabled|focus\(")
 
-GRAMMAR = "need to know which values are valid, which comes next"
-SHORTHAND = "need shorthands, which come next"
 OPEN = "an open question of the standard, csswg-drafts issue 13916"
 # Tests that must fail, for now or on purpose: if one passes, it is to be taken out.
 DIFFERENT = {
-    ("variable-declaration-24.html", "color"): GRAMMAR,
-    ("variable-declaration-25.html", "color"): GRAMMAR,
-    ("variable-declaration-60.html", "color"): GRAMMAR,
-    ("variable-reference-15.html", "color"): GRAMMAR,
-    ("variable-supports-32.html", "color"): SHORTHAND,
-    ("revert-layer-in-fallback.html", "margin-left"): SHORTHAND,
-    ("revert-rule-in-fallback.html", "margin-left"): SHORTHAND,
+    ("variable-supports-32.html", "color"): "need `background`, which comes next",
     ("var-ident-function.html", "--var-with-ident-fn"): "`ident()` is only a draft",
     ("var-ident-function.html", "--unparsed"): "`ident()` is only a draft",
     ("revert-rule-cycle.tentative.html", "color"): OPEN,
@@ -53,15 +44,6 @@ DIFFERENT = {
 left_out = Counter()
 # Each is the file, a property, a selector, a page and the value expected.
 cases = []
-
-
-def normal(value):
-    """What a value comes to, however it was written, as far as this needs it."""
-    value = re.sub(r"/\*.*?\*/", " ", value).strip().lower()
-    value = re.sub(r"\s*([,()])\s*", r"\1", re.sub(r"\s+", " ", value))
-    for colour, name in {"0,128,0": "green", "255,0,0": "red", "0,0,255": "blue", "255,255,0": "yellow", "0,0,0": "black"}.items():
-        value = value.replace(f"rgb({colour})", name)
-    return value
 
 
 def add(name, prop, selector, page, expected):
@@ -135,23 +117,19 @@ for path in [*sorted((root / "css-cascade").glob("*.html")), *sorted((root / "cs
     if not re.search(r"-ref\.html|crash", path.name):
         from_file(path.name, path.read_text(encoding="utf-8"))
 
-lines = [f"800 600 {prop} {selector.encode().hex()} {page.encode().hex()}" for _, prop, selector, page, _ in cases]
-run = subprocess.run(
-    ["cargo", "run", "--quiet", "--locked", "--release", "-p", "otf-browser-page", "--example", "style"],
-    cwd=wpt.ROOT, input="\n".join(lines) + "\n", stdout=subprocess.PIPE, encoding="utf-8")
-results = run.stdout.split("\n")[:-1]
-if run.returncode or len(results) != len(cases):
-    sys.exit(f"{len(cases)} cases, but {len(results)} results; the next was {cases[len(results)][:3]}")
+results = wpt.styles([(prop, selector, page) for _, prop, selector, page, _ in cases])
 
 failed = passed = 0
 for (name, prop, selector, page, expected), result in zip(cases, results):
+    # Those of a shorthand are shown one by one.
+    result = " | ".join(sorted(set(result.split(" | "))))
     if result == "?":
-        left_out["are about shorthands, which come next"] += 1
+        left_out["are about properties that we do not have yet"] += 1
         continue
     if expected == "anything":
         passes = result != "initial"
     else:
-        passes = normal(result.removeprefix("=")) == normal(expected)
+        passes = normal(result) == normal(expected)
     if reason := DIFFERENT.get((name, prop)):
         if passes:
             failed += 1

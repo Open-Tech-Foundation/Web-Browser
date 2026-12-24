@@ -1,291 +1,413 @@
-/// A property of CSS that is known here, and is not a shorthand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Property(usize);
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
+
+use otf_browser_css::Values;
+
+use crate::shorthand::Shorthand;
+use crate::values::*;
+
+macro_rules! properties {
+    ($(
+        $(#[$meta:meta])*
+        $group:ident $struct:ident $is_inherited:literal {
+            $($property:ident $name:literal $field:ident: $type:ty = $initial:expr, $read:expr;)*
+        }
+    )*) => {
+        /// A property that is known here, and is neither a shorthand nor a logical one.
+        ///
+        /// They are in the order in which they are computed: those that others depend
+        /// on come first.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Property {
+            $($(#[doc = concat!("`", $name, "`")] $property,)*)*
+        }
+
+        impl Property {
+            /// All of them.
+            pub const ALL: &[Self] = &[$($(Self::$property,)*)*];
+
+            /// Its name, in lower case.
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self { $($(Self::$property => $name,)*)* }
+            }
+
+            /// Whether an element without a value of its own has that of its parent,
+            /// and not the initial one.
+            #[must_use]
+            pub fn is_inherited(self) -> bool {
+                match self { $($(Self::$property)|* => $is_inherited,)* }
+            }
+
+            /// Whether these are a valid value of it.
+            pub(crate) fn accepts(self, values: &Values<'_>) -> bool {
+                let reader = Reader::any();
+                match self {
+                    $($(Self::$property => {
+                        let read: Read<$type> = $read;
+                        whole(values, &reader, read).is_some()
+                    })*)*
+                }
+            }
+        }
+
+        $(
+            $(#[$meta])*
+            #[derive(Clone, Debug, PartialEq)]
+            pub struct $struct {
+                $(#[doc = concat!("`", $name, "`")] pub $field: $type,)*
+            }
+
+            impl Default for $struct {
+                fn default() -> Self {
+                    Self { $($field: $initial,)* }
+                }
+            }
+        )*
+
+        /// The value of every property of an element.
+        ///
+        /// Those that are often the same are kept together, so that elements can share
+        /// them.
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct Computed {
+            $($(#[$meta])* pub $group: Arc<$struct>,)*
+        }
+
+        impl Computed {
+            /// What an element has if no rule says anything of it.
+            pub(crate) fn inherit(parent: &Self) -> Self {
+                Self {
+                    $($group: Arc::clone(
+                        if $is_inherited { &parent.$group } else { &INITIAL.$group }
+                    ),)*
+                }
+            }
+
+            /// Reads a value. Nothing changes if it is not valid.
+            pub(crate) fn set(
+                &mut self,
+                property: Property,
+                values: &Values<'_>,
+                reader: &Reader,
+            ) -> Option<()> {
+                match property {
+                    $($(Property::$property => {
+                        let read: Read<$type> = $read;
+                        let value = whole(values, reader, read)?;
+                        if self.$group.$field != value {
+                            Arc::make_mut(&mut self.$group).$field = value;
+                        }
+                    })*)*
+                }
+                Some(())
+            }
+
+            /// Takes the value of another element.
+            pub(crate) fn copy(&mut self, property: Property, from: &Self) {
+                match property {
+                    $($(Property::$property => {
+                        if self.$group.$field != from.$group.$field {
+                            Arc::make_mut(&mut self.$group).$field =
+                                from.$group.$field.clone();
+                        }
+                    })*)*
+                }
+            }
+
+            /// The value of a property, as CSS writes it.
+            #[must_use]
+            pub fn show(&self, property: Property) -> String {
+                match property {
+                    $($(Property::$property => self.$group.$field.show(),)*)*
+                }
+            }
+        }
+    };
+}
+
+/// What every element has if nothing says otherwise.
+pub(crate) static INITIAL: LazyLock<Computed> = LazyLock::new(Computed::default);
+
+/// How a value is written, also where its type is not our own.
+trait Show {
+    fn show(&self) -> String;
+}
+
+impl<T: std::fmt::Display> Show for T {
+    fn show(&self) -> String {
+        self.to_string()
+    }
+}
+
+properties! {
+    /// Which way text goes. It decides what the logical properties mean.
+    direction DirectionStyle true {
+        Direction "direction" direction: TextDirection = TextDirection::Ltr, keyword;
+    }
+    /// The font.
+    font FontStyle true {
+        FontSize "font-size" size: Pixels = Pixels(16.0), |v, r| font_size(v, r).map(Pixels);
+        FontWeight "font-weight" weight: Number = Number(400.0), |v, r| font_weight(v, r).map(Number);
+        FontStyle "font-style" slant: Slant = Slant::Normal, slant;
+        FontStretch "font-stretch" stretch: Percentage = Percentage(100.0), |v, r| stretch(v, r).map(Percentage);
+        FontFamily "font-family" families: Families = Families([Family::Generic(Generic::Serif)].into()), |v, r| families(v, r).map(Families);
+        FontKerning "font-kerning" kerning: FontKerning = FontKerning::Auto, keyword;
+        FontVariantCaps "font-variant-caps" caps: FontVariantCaps = FontVariantCaps::Normal, keyword;
+        LineHeight "line-height" line_height: LineHeight = LineHeight::Normal, line_height;
+    }
+    /// How text is set, and what else is passed on to what is in an element.
+    text TextStyle true {
+        Color "color" color: Color = Color::BLACK, color;
+        TextAlign "text-align" align: TextAlign = TextAlign::Start, keyword;
+        TextAlignLast "text-align-last" align_last: TextAlignLast = TextAlignLast::Auto, keyword;
+        TextJustify "text-justify" justify: TextJustify = TextJustify::Auto, keyword;
+        TextIndent "text-indent" indent: TextIndent = TextIndent { length: LengthPercentage::ZERO, hanging: false, each_line: false }, text_indent;
+        LetterSpacing "letter-spacing" letter_spacing: LetterSpacing = LetterSpacing(LengthPercentage::ZERO), letter_spacing;
+        WordSpacing "word-spacing" word_spacing: LengthPercentage = LengthPercentage::ZERO, word_spacing;
+        TextTransform "text-transform" transform: TextTransform = TextTransform::default(), text_transform;
+        WhiteSpaceCollapse "white-space-collapse" white_space: WhiteSpaceCollapse = WhiteSpaceCollapse::Collapse, keyword;
+        TextWrapMode "text-wrap-mode" wrap: TextWrapMode = TextWrapMode::Wrap, keyword;
+        TextWrapStyle "text-wrap-style" wrap_style: TextWrapStyle = TextWrapStyle::Auto, keyword;
+        TabSize "tab-size" tab_size: TabSize = TabSize::Spaces(8.0), tab_size;
+        WordBreak "word-break" word_break: WordBreak = WordBreak::Normal, keyword;
+        OverflowWrap "overflow-wrap" overflow_wrap: OverflowWrap = OverflowWrap::Normal, keyword;
+        LineBreak "line-break" line_break: LineBreak = LineBreak::Auto, keyword;
+        Hyphens "hyphens" hyphens: Hyphens = Hyphens::Manual, keyword;
+        ListStyleType "list-style-type" list_type: ListStyleType = ListStyleType::Counter("disc".into()), list_style_type;
+        ListStylePosition "list-style-position" list_position: ListStylePosition = ListStylePosition::Outside, keyword;
+        Visibility "visibility" visibility: Visibility = Visibility::Visible, keyword;
+        BorderCollapse "border-collapse" border_collapse: BorderCollapse = BorderCollapse::Separate, keyword;
+        BorderSpacing "border-spacing" border_spacing: Spacing = Spacing(0.0, 0.0), |v, r| border_spacing(v, r).map(|(across, down)| Spacing(across, down));
+        CaptionSide "caption-side" caption_side: CaptionSide = CaptionSide::Top, keyword;
+        EmptyCells "empty-cells" empty_cells: EmptyCells = EmptyCells::Show, keyword;
+    }
+    /// The box, its size and its place.
+    boxes BoxStyle false {
+        Display "display" display: Display = Display::INLINE, display;
+        Position "position" position: Position = Position::Static, keyword;
+        Float "float" float: Float = Float::None, keyword;
+        Clear "clear" clear: Clear = Clear::None, keyword;
+        BoxSizing "box-sizing" sizing: BoxSizing = BoxSizing::Content, keyword;
+        Width "width" width: Size = Size::Auto, size;
+        Height "height" height: Size = Size::Auto, size;
+        MinWidth "min-width" min_width: Size = Size::Auto, min_size;
+        MinHeight "min-height" min_height: Size = Size::Auto, min_size;
+        MaxWidth "max-width" max_width: Size = Size::None, max_size;
+        MaxHeight "max-height" max_height: Size = Size::None, max_size;
+        AspectRatio "aspect-ratio" aspect_ratio: AspectRatio = AspectRatio::AUTO, aspect_ratio;
+        MarginTop "margin-top" margin_top: AutoLength = AutoLength::ZERO, auto_length;
+        MarginRight "margin-right" margin_right: AutoLength = AutoLength::ZERO, auto_length;
+        MarginBottom "margin-bottom" margin_bottom: AutoLength = AutoLength::ZERO, auto_length;
+        MarginLeft "margin-left" margin_left: AutoLength = AutoLength::ZERO, auto_length;
+        PaddingTop "padding-top" padding_top: LengthPercentage = LengthPercentage::ZERO, padding;
+        PaddingRight "padding-right" padding_right: LengthPercentage = LengthPercentage::ZERO, padding;
+        PaddingBottom "padding-bottom" padding_bottom: LengthPercentage = LengthPercentage::ZERO, padding;
+        PaddingLeft "padding-left" padding_left: LengthPercentage = LengthPercentage::ZERO, padding;
+        Top "top" top: AutoLength = AutoLength::Auto, auto_length;
+        Right "right" right: AutoLength = AutoLength::Auto, auto_length;
+        Bottom "bottom" bottom: AutoLength = AutoLength::Auto, auto_length;
+        Left "left" left: AutoLength = AutoLength::Auto, auto_length;
+        ZIndex "z-index" z_index: ZIndex = ZIndex::Auto, z_index;
+        OverflowX "overflow-x" overflow_x: Overflow = Overflow::Visible, keyword;
+        OverflowY "overflow-y" overflow_y: Overflow = Overflow::Visible, keyword;
+        AlignmentBaseline "alignment-baseline" alignment_baseline: AlignmentBaseline = AlignmentBaseline::Baseline, keyword;
+        BaselineShift "baseline-shift" baseline_shift: BaselineShift = BaselineShift::Length(LengthPercentage::ZERO), baseline_shift;
+        BaselineSource "baseline-source" baseline_source: BaselineSource = BaselineSource::Auto, keyword;
+        UnicodeBidi "unicode-bidi" unicode_bidi: UnicodeBidi = UnicodeBidi::Normal, keyword;
+        TableLayout "table-layout" table_layout: TableLayout = TableLayout::Auto, keyword;
+    }
+    /// The borders.
+    border BorderBoxStyle false {
+        BorderTopWidth "border-top-width" top_width: Pixels = Pixels(3.0), |v, r| border_width(v, r).map(Pixels);
+        BorderRightWidth "border-right-width" right_width: Pixels = Pixels(3.0), |v, r| border_width(v, r).map(Pixels);
+        BorderBottomWidth "border-bottom-width" bottom_width: Pixels = Pixels(3.0), |v, r| border_width(v, r).map(Pixels);
+        BorderLeftWidth "border-left-width" left_width: Pixels = Pixels(3.0), |v, r| border_width(v, r).map(Pixels);
+        BorderTopStyle "border-top-style" top_style: BorderStyle = BorderStyle::None, keyword;
+        BorderRightStyle "border-right-style" right_style: BorderStyle = BorderStyle::None, keyword;
+        BorderBottomStyle "border-bottom-style" bottom_style: BorderStyle = BorderStyle::None, keyword;
+        BorderLeftStyle "border-left-style" left_style: BorderStyle = BorderStyle::None, keyword;
+        BorderTopColor "border-top-color" top_color: Color = Color::Current, color;
+        BorderRightColor "border-right-color" right_color: Color = Color::Current, color;
+        BorderBottomColor "border-bottom-color" bottom_color: Color = Color::Current, color;
+        BorderLeftColor "border-left-color" left_color: Color = Color::Current, color;
+    }
+    /// How boxes share room: flexboxes, and what grids have in common with them.
+    flex FlexStyle false {
+        FlexDirection "flex-direction" direction: FlexDirection = FlexDirection::Row, keyword;
+        FlexWrap "flex-wrap" wrap: FlexWrap = FlexWrap::None, keyword;
+        FlexGrow "flex-grow" grow: Number = Number(0.0), |v, r| number(v, r).map(Number);
+        FlexShrink "flex-shrink" shrink: Number = Number(1.0), |v, r| number(v, r).map(Number);
+        FlexBasis "flex-basis" basis: Size = Size::Auto, flex_basis;
+        Order "order" order: i32 = 0, integer;
+        AlignContent "align-content" align_content: Alignment = Alignment::NORMAL, align_content;
+        AlignItems "align-items" align_items: Alignment = Alignment::NORMAL, align_items;
+        AlignSelf "align-self" align_self: Alignment = Alignment::AUTO, align_self;
+        JustifyContent "justify-content" justify_content: Alignment = Alignment::NORMAL, justify_content;
+        JustifyItems "justify-items" justify_items: Alignment = Alignment::NORMAL, justify_items;
+        JustifySelf "justify-self" justify_self: Alignment = Alignment::AUTO, justify_self;
+        RowGap "row-gap" row_gap: Gap = Gap::Normal, gap;
+        ColumnGap "column-gap" column_gap: Gap = Gap::Normal, gap;
+    }
+    /// What is drawn, so far as it is known here.
+    paint PaintStyle false {
+        BackgroundColor "background-color" background_color: Color = Color::TRANSPARENT, color;
+        Opacity "opacity" opacity: Number = Number(1.0), |v, r| alpha(v, r).map(Number);
+    }
+}
+
+static BY_NAME: LazyLock<HashMap<&'static str, Property>> = LazyLock::new(|| {
+    let all = Property::ALL.iter();
+    all.map(|property| (property.name(), *property)).collect()
+});
 
 impl Property {
     /// The property of this name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        let name = name.to_ascii_lowercase();
-        PROPERTIES
-            .binary_search_by(|(other, _)| (*other).cmp(&name))
-            .ok()
-            .map(Self)
+        BY_NAME.get(&*name.to_ascii_lowercase()).copied()
     }
 
-    /// Its name, in lower case.
+    /// What a name in a declaration stands for where text goes from left to right: one
+    /// property, or those of a shorthand. There are none if it is not known.
     #[must_use]
-    pub fn name(self) -> &'static str {
-        PROPERTIES.get(self.0).map_or("", |(name, _)| name)
-    }
-
-    /// Whether an element without a value of its own has that of its parent, and not
-    /// the initial one.
-    #[must_use]
-    pub fn is_inherited(self) -> bool {
-        PROPERTIES
-            .get(self.0)
-            .is_some_and(|(_, is_inherited)| *is_inherited)
+    pub fn all_of(name: &str) -> Vec<Self> {
+        match Longhand::from_name(name) {
+            Some(longhand) => vec![longhand.ltr],
+            None => Shorthand::from_name(name)
+                .map(|shorthand| shorthand.longhands().map(|longhand| longhand.ltr).collect())
+                .unwrap_or_default(),
+        }
     }
 
     /// Whether `all` is not about it: these two are of the document and not of its
     /// style.
     pub(crate) fn is_beyond_all(self) -> bool {
-        matches!(self.name(), "direction" | "unicode-bidi")
+        matches!(self, Self::Direction | Self::UnicodeBidi)
     }
 
-    /// All of them.
-    pub fn all() -> impl Iterator<Item = Self> {
-        (0..PROPERTIES.len()).map(Self)
+    /// Whether it is of the font, so that others may depend on it.
+    pub(crate) fn is_of_font(self) -> bool {
+        self <= Self::LineHeight
     }
 }
 
-/// By name, with whether they are inherited.
-const PROPERTIES: &[(&str, bool)] = &[
-    ("accent-color", true),
-    ("align-content", false),
-    ("align-items", false),
-    ("align-self", false),
-    ("aspect-ratio", false),
-    ("backdrop-filter", false),
-    ("background-attachment", false),
-    ("background-blend-mode", false),
-    ("background-clip", false),
-    ("background-color", false),
-    ("background-image", false),
-    ("background-origin", false),
-    ("background-position-x", false),
-    ("background-position-y", false),
-    ("background-repeat", false),
-    ("background-size", false),
-    ("block-size", false),
-    ("border-block-end-color", false),
-    ("border-block-end-style", false),
-    ("border-block-end-width", false),
-    ("border-block-start-color", false),
-    ("border-block-start-style", false),
-    ("border-block-start-width", false),
-    ("border-bottom-color", false),
-    ("border-bottom-left-radius", false),
-    ("border-bottom-right-radius", false),
-    ("border-bottom-style", false),
-    ("border-bottom-width", false),
-    ("border-collapse", true),
-    ("border-end-end-radius", false),
-    ("border-end-start-radius", false),
-    ("border-image-outset", false),
-    ("border-image-repeat", false),
-    ("border-image-slice", false),
-    ("border-image-source", false),
-    ("border-image-width", false),
-    ("border-inline-end-color", false),
-    ("border-inline-end-style", false),
-    ("border-inline-end-width", false),
-    ("border-inline-start-color", false),
-    ("border-inline-start-style", false),
-    ("border-inline-start-width", false),
-    ("border-left-color", false),
-    ("border-left-style", false),
-    ("border-left-width", false),
-    ("border-right-color", false),
-    ("border-right-style", false),
-    ("border-right-width", false),
-    ("border-spacing", true),
-    ("border-start-end-radius", false),
-    ("border-start-start-radius", false),
-    ("border-top-color", false),
-    ("border-top-left-radius", false),
-    ("border-top-right-radius", false),
-    ("border-top-style", false),
-    ("border-top-width", false),
-    ("bottom", false),
-    ("box-decoration-break", false),
-    ("box-shadow", false),
-    ("box-sizing", false),
-    ("caption-side", true),
-    ("caret-color", true),
-    ("clear", false),
-    ("clip-path", false),
-    ("clip-rule", true),
-    ("color", true),
-    ("color-scheme", true),
-    ("column-gap", false),
-    ("contain", false),
-    ("content", false),
-    ("content-visibility", false),
-    ("counter-increment", false),
-    ("counter-reset", false),
-    ("counter-set", false),
-    ("cursor", true),
-    ("direction", true),
-    ("display", false),
-    ("empty-cells", true),
-    ("fill", true),
-    ("fill-opacity", true),
-    ("fill-rule", true),
-    ("filter", false),
-    ("flex-basis", false),
-    ("flex-direction", false),
-    ("flex-grow", false),
-    ("flex-shrink", false),
-    ("flex-wrap", false),
-    ("float", false),
-    ("font-family", true),
-    ("font-feature-settings", true),
-    ("font-kerning", true),
-    ("font-size", true),
-    ("font-size-adjust", true),
-    ("font-stretch", true),
-    ("font-style", true),
-    ("font-variant-caps", true),
-    ("font-variant-east-asian", true),
-    ("font-variant-ligatures", true),
-    ("font-variant-numeric", true),
-    ("font-variation-settings", true),
-    ("font-weight", true),
-    ("grid-auto-columns", false),
-    ("grid-auto-flow", false),
-    ("grid-auto-rows", false),
-    ("grid-column-end", false),
-    ("grid-column-start", false),
-    ("grid-row-end", false),
-    ("grid-row-start", false),
-    ("grid-template-areas", false),
-    ("grid-template-columns", false),
-    ("grid-template-rows", false),
-    ("height", false),
-    ("hyphenate-character", true),
-    ("hyphens", true),
-    ("image-rendering", true),
-    ("inline-size", false),
-    ("inset-block-end", false),
-    ("inset-block-start", false),
-    ("inset-inline-end", false),
-    ("inset-inline-start", false),
-    ("isolation", false),
-    ("justify-content", false),
-    ("justify-items", false),
-    ("justify-self", false),
-    ("left", false),
-    ("letter-spacing", true),
-    ("line-break", true),
-    ("line-height", true),
-    ("list-style-image", true),
-    ("list-style-position", true),
-    ("list-style-type", true),
-    ("margin-block-end", false),
-    ("margin-block-start", false),
-    ("margin-bottom", false),
-    ("margin-inline-end", false),
-    ("margin-inline-start", false),
-    ("margin-left", false),
-    ("margin-right", false),
-    ("margin-top", false),
-    ("max-block-size", false),
-    ("max-height", false),
-    ("max-inline-size", false),
-    ("max-width", false),
-    ("min-block-size", false),
-    ("min-height", false),
-    ("min-inline-size", false),
-    ("min-width", false),
-    ("mix-blend-mode", false),
-    ("object-fit", false),
-    ("object-position", false),
-    ("opacity", false),
-    ("order", false),
-    ("orphans", true),
-    ("outline-color", false),
-    ("outline-offset", false),
-    ("outline-style", false),
-    ("outline-width", false),
-    ("overflow-anchor", false),
-    ("overflow-block", false),
-    ("overflow-inline", false),
-    ("overflow-wrap", true),
-    ("overflow-x", false),
-    ("overflow-y", false),
-    ("overscroll-behavior-x", false),
-    ("overscroll-behavior-y", false),
-    ("padding-block-end", false),
-    ("padding-block-start", false),
-    ("padding-bottom", false),
-    ("padding-inline-end", false),
-    ("padding-inline-start", false),
-    ("padding-left", false),
-    ("padding-right", false),
-    ("padding-top", false),
-    ("paint-order", true),
-    ("perspective", false),
-    ("perspective-origin", false),
-    ("pointer-events", true),
-    ("position", false),
-    ("quotes", true),
-    ("resize", false),
-    ("right", false),
-    ("rotate", false),
-    ("row-gap", false),
-    ("scale", false),
-    ("scroll-behavior", false),
-    ("scrollbar-color", false),
-    ("scrollbar-gutter", false),
-    ("scrollbar-width", false),
-    ("stroke", true),
-    ("stroke-dasharray", true),
-    ("stroke-dashoffset", true),
-    ("stroke-linecap", true),
-    ("stroke-linejoin", true),
-    ("stroke-miterlimit", true),
-    ("stroke-opacity", true),
-    ("stroke-width", true),
-    ("tab-size", true),
-    ("table-layout", false),
-    ("text-align", true),
-    ("text-align-last", true),
-    ("text-anchor", true),
-    ("text-decoration-color", false),
-    ("text-decoration-line", false),
-    ("text-decoration-skip-ink", true),
-    ("text-decoration-style", false),
-    ("text-decoration-thickness", false),
-    ("text-indent", true),
-    ("text-justify", true),
-    ("text-overflow", false),
-    ("text-shadow", true),
-    ("text-transform", true),
-    ("text-underline-offset", true),
-    ("text-underline-position", true),
-    ("text-wrap-mode", true),
-    ("text-wrap-style", true),
-    ("top", false),
-    ("transform", false),
-    ("transform-origin", false),
-    ("transform-style", false),
-    ("translate", false),
-    ("unicode-bidi", false),
-    ("user-select", false),
-    ("vertical-align", false),
-    ("visibility", true),
-    ("white-space-collapse", true),
-    ("widows", true),
-    ("width", false),
-    ("will-change", false),
-    ("word-break", true),
-    ("word-spacing", true),
-    ("z-index", false),
-];
+/// A property that a declaration can be for: one, or a logical one, which is another
+/// where text goes from right to left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Longhand {
+    pub(crate) ltr: Property,
+    pub(crate) rtl: Property,
+}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn are_found_by_name() {
-        assert!(PROPERTIES.is_sorted());
-        for property in Property::all() {
-            assert_eq!(Property::from_name(property.name()), Some(property));
+impl Longhand {
+    pub(crate) const fn same(property: Property) -> Self {
+        Self {
+            ltr: property,
+            rtl: property,
         }
-        assert!(Property::from_name("Color").is_some_and(Property::is_inherited));
-        assert_eq!(Property::from_name("-webkit-user-select"), None);
+    }
+
+    pub(crate) const fn flipped(self) -> Self {
+        Self {
+            ltr: self.rtl,
+            rtl: self.ltr,
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        if let Some(property) = Property::from_name(name) {
+            return Some(Self::same(property));
+        }
+        let name = name.to_ascii_lowercase();
+        LOGICAL
+            .iter()
+            .find(|(other, _)| *other == name)
+            .map(|(_, longhand)| *longhand)
+    }
+
+    /// Which it is, given the direction of the text.
+    pub(crate) fn property(self, direction: TextDirection) -> Property {
+        match direction {
+            TextDirection::Ltr => self.ltr,
+            TextDirection::Rtl => self.rtl,
+        }
     }
 }
+
+pub(crate) const fn inline(start: Property, end: Property) -> Longhand {
+    Longhand {
+        ltr: start,
+        rtl: end,
+    }
+}
+
+/// The logical properties, and the older names of some others. Lines always go down
+/// the page: vertical text comes later.
+const LOGICAL: &[(&str, Longhand)] = {
+    use Property as P;
+    const fn same(property: Property) -> Longhand {
+        Longhand::same(property)
+    }
+    &[
+        ("inline-size", same(P::Width)),
+        ("block-size", same(P::Height)),
+        ("min-inline-size", same(P::MinWidth)),
+        ("min-block-size", same(P::MinHeight)),
+        ("max-inline-size", same(P::MaxWidth)),
+        ("max-block-size", same(P::MaxHeight)),
+        ("margin-block-start", same(P::MarginTop)),
+        ("margin-block-end", same(P::MarginBottom)),
+        ("margin-inline-start", inline(P::MarginLeft, P::MarginRight)),
+        ("margin-inline-end", inline(P::MarginRight, P::MarginLeft)),
+        ("padding-block-start", same(P::PaddingTop)),
+        ("padding-block-end", same(P::PaddingBottom)),
+        (
+            "padding-inline-start",
+            inline(P::PaddingLeft, P::PaddingRight),
+        ),
+        (
+            "padding-inline-end",
+            inline(P::PaddingRight, P::PaddingLeft),
+        ),
+        ("inset-block-start", same(P::Top)),
+        ("inset-block-end", same(P::Bottom)),
+        ("inset-inline-start", inline(P::Left, P::Right)),
+        ("inset-inline-end", inline(P::Right, P::Left)),
+        ("overflow-block", same(P::OverflowY)),
+        ("overflow-inline", same(P::OverflowX)),
+        ("border-block-start-width", same(P::BorderTopWidth)),
+        ("border-block-end-width", same(P::BorderBottomWidth)),
+        (
+            "border-inline-start-width",
+            inline(P::BorderLeftWidth, P::BorderRightWidth),
+        ),
+        (
+            "border-inline-end-width",
+            inline(P::BorderRightWidth, P::BorderLeftWidth),
+        ),
+        ("border-block-start-style", same(P::BorderTopStyle)),
+        ("border-block-end-style", same(P::BorderBottomStyle)),
+        (
+            "border-inline-start-style",
+            inline(P::BorderLeftStyle, P::BorderRightStyle),
+        ),
+        (
+            "border-inline-end-style",
+            inline(P::BorderRightStyle, P::BorderLeftStyle),
+        ),
+        ("border-block-start-color", same(P::BorderTopColor)),
+        ("border-block-end-color", same(P::BorderBottomColor)),
+        (
+            "border-inline-start-color",
+            inline(P::BorderLeftColor, P::BorderRightColor),
+        ),
+        (
+            "border-inline-end-color",
+            inline(P::BorderRightColor, P::BorderLeftColor),
+        ),
+        ("word-wrap", same(P::OverflowWrap)),
+        ("grid-row-gap", same(P::RowGap)),
+        ("grid-column-gap", same(P::ColumnGap)),
+    ]
+};

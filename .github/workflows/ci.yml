@@ -36,6 +36,7 @@ jobs:
       - run: tsr test:selectors
       - run: tsr test:media
       - run: tsr test:cascade
+      - run: tsr test:values
 
   lint:
     name: fmt, clippy and crates

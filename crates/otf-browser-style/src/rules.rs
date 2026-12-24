@@ -9,6 +9,7 @@ use crate::sheet::{Origin, StyleSheet};
 /// The rules that count on a device, ready to be asked for each element.
 #[derive(Debug)]
 pub struct Rules<'s> {
+    pub(crate) device: Device,
     pub(crate) rules: Vec<ActiveRule<'s>>,
     /// The selectors that may match an element with this ID, and so on.
     by_id: HashMap<&'s str, Vec<Entry<'s>>>,
@@ -38,6 +39,7 @@ impl<'s> Rules<'s> {
     #[must_use]
     pub fn new(sheets: impl IntoIterator<Item = &'s StyleSheet>, device: &Device) -> Self {
         let mut rules = Self {
+            device: *device,
             rules: Vec::new(),
             by_id: HashMap::new(),
             by_class: HashMap::new(),

@@ -45,7 +45,7 @@ mod values;
 mod variables;
 
 pub use matching::{Context, Element};
-pub use math::{FontSizes, Units};
+pub use math::{Amount, FontSizes, Kind, Percent, Units};
 pub use media::{Contrast, Device, MediaAnswer};
 pub use nth::Nth;
 pub use selector::{

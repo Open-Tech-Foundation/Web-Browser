@@ -194,6 +194,7 @@ size class, gets the same answers on every machine.
 | Drawing (canvas, text) | Identical output on every machine: drawn on the CPU |
 | Time zone | UTC |
 | Clock | Coarse, the same steps for everyone |
+| Colours of the system, usual text size | One fixed set of colours; 16 CSS pixels |
 | Visited links | Never told: `:visited` matches nothing, and every link matches `:link` |
 | Language, user agent | One fixed value each ([Q2](DECISIONS.md#open-questions)) |
 | Pointer, screen quality, display mode | A mouse that can hover, a standard colour screen, and a browser window, also with a touch screen or in full screen |
@@ -348,6 +349,7 @@ builds each part.
 | Response size, header size, redirects, open connections | M3 |
 | DOM nodes: 1,000,000. Elements open inside each other: 1,024. Attributes added to an element by later tags: until it has 1,000. Attributes copied for unclosed formatting: 64 MiB | M4 |
 | Tokens in a value once its `var()` are replaced: 65,536. Custom properties that each need the next: 200 | M5 |
+| Lengths: 33,554,432 CSS pixels. Text: 10,000 CSS pixels high. What is more is cut to that, and stops nothing | M5 |
 | Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |

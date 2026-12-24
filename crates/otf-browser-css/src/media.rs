@@ -379,7 +379,9 @@ fn calculated(device: &Device, value: &Value<'_>, wanted: Dimension) -> Option<f
     let Value::Function(name, inside) = value else {
         return None;
     };
-    let Quantity { value, dimension } = device.units.function(name, inside)?;
+    let Quantity {
+        value, dimension, ..
+    } = device.units.function(name, inside)?;
     (dimension == wanted).then_some(value)
 }
 

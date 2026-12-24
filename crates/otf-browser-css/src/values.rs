@@ -168,6 +168,26 @@ impl<'a> Values<'a> {
         })
     }
 
+    /// Takes the next value, after any white space, as values of which it is the only
+    /// one.
+    pub fn take_one(&mut self) -> Option<Self> {
+        self.skip_whitespace();
+        let (one, rest) = self.split_at(self.tokens.first()?.length);
+        *self = rest;
+        Some(one)
+    }
+
+    /// The first so many values, not counting white space, and what comes after them.
+    #[must_use]
+    pub fn split_items(&self, count: usize) -> (Self, Self) {
+        let mut rest = self.clone();
+        for _ in 0..count {
+            rest.take_one();
+        }
+        let taken = self.tokens.len().saturating_sub(rest.tokens.len());
+        self.split_at(taken)
+    }
+
     /// The one word that this is, if it is one.
     #[must_use]
     pub fn as_word(&self) -> Option<&'a str> {
@@ -178,7 +198,8 @@ impl<'a> Values<'a> {
     }
 
     /// The one value there is, without white space around it.
-    pub(crate) fn only(mut self) -> Option<Value<'a>> {
+    #[must_use]
+    pub fn only(mut self) -> Option<Value<'a>> {
         self.skip_whitespace();
         let value = self.next()?;
         self.skip_whitespace();

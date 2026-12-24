@@ -6,10 +6,10 @@ use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
+use otf_browser_dom::NodeId;
 use otf_browser_page::parse_document;
 use otf_browser_style::{
-    Cascade, Cascaded, CustomProperties, Origin, Page, PageState, Property, Rules, Style,
-    StyleSheet, WorkLimit,
+    Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet, WorkLimit,
 };
 
 fn device(width: f64) -> Device {
@@ -46,24 +46,36 @@ fn styles(
         .collect();
     let rules = Rules::new(&sheets, &device(width));
     let mut cascade = Cascade::new(&rules, budget);
-    document
-        .descendants(document.root())
-        .filter_map(|(node, _)| page.element(node))
-        .filter(|element| {
-            document
-                .element(element.node())
-                .is_some_and(|e| e.attribute("id").is_some())
-        })
-        .map(|element| cascade.style(element, &CustomProperties::default()))
-        .collect()
+    // Each with the style of its parent, which was there before.
+    let mut all: Vec<(NodeId, Style)> = Vec::new();
+    for (node, _) in document.descendants(document.root()) {
+        let Some(element) = page.element(node) else {
+            continue;
+        };
+        let parent = document
+            .parent(node)
+            .and_then(|parent| all.iter().rev().find(|(other, _)| *other == parent));
+        let style = cascade.style(element, parent.map(|(_, style)| style))?;
+        all.push((node, style));
+    }
+    let has_id = |node| {
+        document
+            .element(node)
+            .is_some_and(|e| e.attribute("id").is_some())
+    };
+    Ok(all
+        .into_iter()
+        .filter(|(node, _)| has_id(*node))
+        .map(|(_, style)| style)
+        .collect())
 }
 
-fn show(value: &Cascaded) -> String {
-    match value {
-        Cascaded::Value(value) => value.values().text().to_owned(),
-        Cascaded::Inherit => "inherit".to_owned(),
-        Cascaded::Initial => "initial".to_owned(),
-    }
+/// The value of a property.
+#[allow(clippy::expect_used, reason = "for tests")]
+fn show(style: &Style, name: &str) -> String {
+    style
+        .computed
+        .show(Property::from_name(name).expect("known"))
 }
 
 /// The `z-index` of `<p id=a class=b>`.
@@ -71,10 +83,9 @@ fn show(value: &Cascaded) -> String {
 fn z_index(sheets: &[(Origin, &str)], attribute: &str) -> String {
     let html = format!("<p id=a class=b style='{attribute}'>");
     let styles = styles(&html, sheets, 800.0, 1_000_000).expect("within the budget");
-    let property = Property::from_name("z-index").expect("known");
     styles
         .first()
-        .map(|style| show(&style.property(property)))
+        .map(|style| show(style, "z-index"))
         .unwrap_or_default()
 }
 
@@ -111,7 +122,7 @@ fn origins_and_importance() {
         (Author, "p{all:revert}"),
     ];
     assert_eq!(z_index(&user, ""), "1");
-    assert_eq!(z_index(&[(UserAgent, "p{z-index:revert}")], ""), "initial");
+    assert_eq!(z_index(&[(UserAgent, "p{z-index:revert}")], ""), "auto");
     assert_eq!(z_index(&sheets, "z-index:revert-layer"), "3");
     assert_eq!(
         z_index(&important[2..], "z-index:revert-layer!important"),
@@ -131,7 +142,7 @@ fn specificity_then_order() {
         author("p{z-index:1; z-index:; z-index:2 !; zindex:3; z-index:var()}"),
         "1"
     );
-    assert_eq!(author("p, ::foo {z-index:1}"), "initial");
+    assert_eq!(author("p, ::foo {z-index:1}"), "auto");
 }
 
 #[test]
@@ -187,14 +198,8 @@ fn layers_in_the_order_they_are_first_named() {
 fn all_is_for_all_but_two() {
     let html = "<p id=a style='color:red;direction:rtl;--x:1;all:initial;width:1px'>";
     let styles = styles(html, &[], 800.0, 10_000).expect("within the budget");
-    let get = |name| {
-        let property = Property::from_name(name).expect("known");
-        styles
-            .first()
-            .map(|style| show(&style.property(property)))
-            .unwrap_or_default()
-    };
-    assert_eq!(get("color"), "initial");
+    let get = |name| show(&styles[0], name);
+    assert_eq!(get("color"), "rgb(0, 0, 0)");
     assert_eq!(get("direction"), "rtl");
     assert_eq!(get("width"), "1px");
     assert!(styles[0].custom.contains_key("--x"));
@@ -203,10 +208,9 @@ fn all_is_for_all_but_two() {
 #[test]
 fn media_and_supports() {
     let css = "p{z-index:1} @media (width<500px){p{z-index:2} @media (width<300px){p{z-index:3}}}";
-    let property = Property::from_name("z-index").expect("known");
     for (width, expected) in [(800.0, "1"), (400.0, "2"), (200.0, "3")] {
         let styles = styles("<p id=a>", &[(Origin::Author, css)], width, 1000).expect("little");
-        assert_eq!(show(&styles[0].property(property)), expected);
+        assert_eq!(show(&styles[0], "z-index"), expected);
     }
     for (condition, holds) in [
         ("(z-index: 1)", true),
@@ -228,14 +232,10 @@ fn media_and_supports() {
 fn pseudo_elements_take_variables_from_their_element() {
     let css = "p{--x:1} p::before{z-index:var(--x)} p::after{--x:2;z-index:var(--x)}";
     let styles = styles("<p id=a>", &[(Origin::Author, css)], 800.0, 1000).expect("little");
-    let property = Property::from_name("z-index").expect("known");
     let parts = &styles[0].pseudo_elements;
-    let found: Vec<String> = parts
-        .iter()
-        .map(|(_, s)| show(&s.property(property)))
-        .collect();
+    let found: Vec<String> = parts.iter().map(|(_, s)| show(s, "z-index")).collect();
     assert_eq!(found, ["1", "2"]);
-    assert_eq!(show(&styles[0].property(property)), "initial");
+    assert_eq!(show(&styles[0], "z-index"), "auto");
 }
 
 /// The rules are found by an ID, a class or a name. That must change nothing.
@@ -273,17 +273,13 @@ fn as_when_every_selector_is_asked() {
             "{first}:is({last}, {last}:not(*)){{z-index:{index}}}"
         );
     }
-    let property = Property::from_name("z-index").unwrap();
     let run = |css: &str| -> Vec<String> {
         let styles = styles(&html, &[(Origin::Author, css)], 800.0, 10_000_000).unwrap();
-        styles
-            .iter()
-            .map(|style| show(&style.property(property)))
-            .collect()
+        styles.iter().map(|style| show(style, "z-index")).collect()
     };
     let found = run(&css);
     assert_eq!(found, run(&plain));
-    assert!(found.iter().filter(|value| *value != "initial").count() > 30);
+    assert!(found.iter().filter(|value| *value != "auto").count() > 30);
 }
 
 #[test]
@@ -311,6 +307,20 @@ fn hostile_style_sheets_end_soon() {
         "@layer a.b.c;".repeat(many),
         (0..many).map(|n| format!("@layer l{n};")).collect(),
         "p,".repeat(many) + "p{z-index:1}",
+        format!("p{{font-family:{}a}}", "a,".repeat(many)),
+        format!(
+            "p{{width:calc({}1px{})}}",
+            "(".repeat(many),
+            ")".repeat(many)
+        ),
+        format!("p{{width:calc(1px{})}}", " + 1%".repeat(many)),
+        format!("p{{width:min(1px{})}}", ", 1%".repeat(many)),
+        format!(
+            "p{{--a:{};margin:var(--a);font:var(--a);border:var(--a)}}",
+            "1px ".repeat(many)
+        ),
+        "p{border:0;font:0 a;margin:0;padding:0}".repeat(many),
+        format!("p{{place-items:{}}}", "a ".repeat(many)),
     ] {
         let start = Instant::now();
         // It may end with an error, but it must end.

@@ -1,9 +1,11 @@
-//! Tells what the cascade gives for one property, for `scripts/check-cascade.py`.
+//! Tells what the style of an element is, for `scripts/check-cascade.py` and
+//! `scripts/check-values.py`.
 //!
 //! Each line of the input is a width, a height, a property, and then a selector and
-//! a page in hexadecimal. Each line of the output is the value on the first element
-//! that matches: `initial`, or `=` and what was written. `?` is for a property that
-//! we do not know.
+//! a page in hexadecimal. Each line of the output is the computed value on the first
+//! element that matches, or `initial` for a custom property that has none. For a
+//! shorthand it is the values of all its properties, with `|` between them. `?` is for a
+//! property that we do not know.
 
 #![forbid(unsafe_code)]
 
@@ -13,9 +15,7 @@ use std::io::{BufWriter, Write, stdin, stdout};
 use otf_browser_css::{Context, Contrast, Device, FontSizes, SelectorList, Source, Units};
 use otf_browser_dom::{Document, NodeData, NodeId};
 use otf_browser_page::parse_document;
-use otf_browser_style::{
-    Cascade, Cascaded, CustomProperties, Origin, Page, PageState, Property, Rules, StyleSheet,
-};
+use otf_browser_style::{Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut out = BufWriter::new(stdout().lock());
@@ -60,7 +60,8 @@ fn value(
     selector: &str,
     html: &str,
 ) -> Result<String, Box<dyn Error>> {
-    if !property.starts_with("--") && Property::from_name(property).is_none() {
+    let properties = Property::all_of(property);
+    if !property.starts_with("--") && properties.is_empty() {
         return Ok("?".to_owned());
     }
     let document = parse_document(html)?;
@@ -88,26 +89,19 @@ fn value(
         std::iter::successors(Some(node), |node| document.parent(*node)).collect();
     path.reverse();
     let mut cascade = Cascade::new(&rules, 10_000_000);
-    let mut custom = CustomProperties::default();
-    let mut value = "initial".to_owned();
+    let mut style: Option<Style> = None;
     for element in path.into_iter().filter_map(|node| page.element(node)) {
-        let style = cascade.style(element, &custom)?;
-        custom = style.custom.clone();
-        if property.starts_with("--") {
-            value = match custom.get(property) {
-                Some(value) => format!("={}", value.values().text()),
-                None => "initial".to_owned(),
-            };
-            continue;
-        }
-        let property = Property::from_name(property).ok_or("no such property")?;
-        match style.property(property) {
-            Cascaded::Value(new) => value = format!("={}", new.values().text()),
-            Cascaded::Initial => "initial".clone_into(&mut value),
-            Cascaded::Inherit => {}
-        }
+        style = Some(cascade.style(element, style.as_ref())?);
     }
-    Ok(value)
+    let style = style.ok_or("no element")?;
+    if property.starts_with("--") {
+        return Ok(match style.custom.get(property) {
+            Some(value) => value.values().text().to_owned(),
+            None => "initial".to_owned(),
+        });
+    }
+    let values = properties.into_iter().map(|p| style.computed.show(p));
+    Ok(values.collect::<Vec<_>>().join(" | "))
 }
 
 /// What is in each `<style>`.

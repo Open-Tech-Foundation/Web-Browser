@@ -2,9 +2,11 @@
 //!
 //! An [`ElementRef`] answers what selectors ask, from the document. [`StyleSheet`]s
 //! are read once; [`Rules`] are those that count on a device; and a [`Cascade`] tells
-//! which of them win for an element, with each `var()` replaced.
+//! which of them win for an element, with each `var()` replaced, and what the values
+//! come to: a [`Computed`] for each element.
 //!
-//! So far, the values themselves are not looked into: any is taken as valid.
+//! So far there are the properties that layout needs, and few of those that only
+//! drawing does.
 //!
 //! It does no I/O.
 
@@ -17,10 +19,15 @@ mod element;
 mod property;
 mod rules;
 mod sheet;
+mod shorthand;
 mod state;
+pub mod values;
 
-pub use cascade::{Cascade, Cascaded, CustomProperties, Style, Value, WorkLimit};
+pub use cascade::{Cascade, CustomProperties, Style, Value, WorkLimit};
 pub use element::{ElementRef, Page, PageState};
-pub use property::Property;
+pub use property::{
+    BorderBoxStyle, BoxStyle, Computed, DirectionStyle, FlexStyle, FontStyle, PaintStyle, Property,
+    TextStyle,
+};
 pub use rules::Rules;
 pub use sheet::{Origin, StyleSheet};

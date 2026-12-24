@@ -3,13 +3,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use otf_browser_css::{Context, PseudoElement, Source, Span, Specificity, Values};
+use otf_browser_css::{
+    Context, Device, FontSizes, PseudoElement, Source, Span, Specificity, Units, Values,
+};
 
-use crate::declaration::{Declared, Keyword, Target};
+use crate::declaration::{Declared, Declaring, Keyword, Target};
 use crate::element::ElementRef;
-use crate::property::Property;
+use crate::property::{Computed, FontStyle, INITIAL, Longhand, Property};
 use crate::rules::Rules;
 use crate::sheet::{Attribute, Origin};
+use crate::shorthand::Piece;
+use crate::values::{
+    BorderStyle, Color, Display, Float, LineHeight, Overflow, Pixels, Position, Reader, TextAlign,
+    TextDirection,
+};
 
 /// How many custom properties may each need the one before. One that needs more has
 /// no value.
@@ -53,46 +60,18 @@ impl Value {
 /// The custom properties of an element, by name. Those without a value are not here.
 pub type CustomProperties = Arc<BTreeMap<Arc<str>, Value>>;
 
-/// What the cascade says of a property.
-#[derive(Clone, Debug)]
-pub enum Cascaded {
-    /// It has this value.
-    Value(Value),
-    /// It has the value that it has on the parent.
-    Inherit,
-    /// It has the initial value.
-    Initial,
-}
-
-/// What the cascade says of an element, or a pseudo-element.
+/// The style of an element, or of a pseudo-element.
 #[derive(Clone, Debug, Default)]
 pub struct Style {
-    /// Only what some rule says something of. The others are inherited, or not.
-    pub properties: BTreeMap<Property, Cascaded>,
-    /// Those of the parent included.
+    /// The values of all properties.
+    pub computed: Computed,
+    /// The custom properties, those of the parent included.
     pub custom: CustomProperties,
     /// The pseudo-elements that some rule is for.
     pub pseudo_elements: Vec<(PseudoElement, Self)>,
-}
-
-impl Style {
-    /// What is so of a property, also if no rule says anything of it.
-    #[must_use]
-    pub fn property(&self, property: Property) -> Cascaded {
-        self.properties
-            .get(&property)
-            .cloned()
-            .unwrap_or_else(|| default(property))
-    }
-}
-
-/// `unset`.
-fn default(property: Property) -> Cascaded {
-    if property.is_inherited() {
-        Cascaded::Inherit
-    } else {
-        Cascaded::Initial
-    }
+    /// Whether the boxes in it are the items of a flexbox or grid, which can also be
+    /// around it, if it has no box itself.
+    has_items: bool,
 }
 
 /// Decides which rules win, for one element after another.
@@ -100,6 +79,8 @@ fn default(property: Property) -> Cascaded {
 pub struct Cascade<'s, 'p> {
     rules: &'s Rules<'s>,
     context: Context<'s, ElementRef<'p>>,
+    /// The font of the root element, once that is known.
+    root_font: FontSizes,
     work: u64,
 }
 
@@ -130,11 +111,13 @@ impl<'s, 'p> Cascade<'s, 'p> {
         Self {
             rules,
             context: Context::new(budget),
+            root_font: INITIAL.font.sizes(),
             work: budget,
         }
     }
 
-    /// The style of an element, given the custom properties of its parent.
+    /// The style of an element, given that of its parent. The root element, which has
+    /// none, must be the first.
     ///
     /// # Errors
     ///
@@ -142,7 +125,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
     pub fn style(
         &mut self,
         element: ElementRef<'p>,
-        inherited: &CustomProperties,
+        parent: Option<&Style>,
     ) -> Result<Style, WorkLimit> {
         // The highest specificity of each rule, for the element and each part of it.
         let mut found: BTreeMap<(Option<PseudoElement>, usize), Specificity> = BTreeMap::new();
@@ -189,10 +172,10 @@ impl<'s, 'p> Cascade<'s, 'p> {
             .next()
             .map(|(_, matched)| matched)
             .unwrap_or_default();
-        let mut style = self.decide(&own, inherited)?;
+        let mut style = self.decide(&own, parent)?;
         for (pseudo, matched) in groups {
             if let Some(pseudo) = pseudo {
-                let part = self.decide(&matched, &style.custom)?;
+                let part = self.decide(&matched, Some(&style))?;
                 style.pseudo_elements.push((pseudo, part));
             }
         }
@@ -210,7 +193,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
     fn decide(
         &mut self,
         matched: &[Matched<'_>],
-        inherited: &CustomProperties,
+        parent: Option<&Style>,
     ) -> Result<Style, WorkLimit> {
         let mut levels: Vec<Level> = [false, true]
             .into_iter()
@@ -248,7 +231,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
             levels,
             all: Vec::new(),
         };
-        let mut properties: BTreeMap<Property, Vec<Place>> = BTreeMap::new();
+        let mut longhands: BTreeMap<Longhand, Vec<Place>> = BTreeMap::new();
         let mut custom: BTreeMap<&str, Vec<Place>> = BTreeMap::new();
         let mut count = 0_usize;
         for (at, level) in candidates.levels.iter().enumerate() {
@@ -261,8 +244,8 @@ impl<'s, 'p> Cascade<'s, 'p> {
                     continue;
                 }
                 match &declared.target {
-                    Target::Property(property) => {
-                        properties.entry(*property).or_default().push((at, index));
+                    Target::Property(longhand) => {
+                        longhands.entry(*longhand).or_default().push((at, index));
                     }
                     Target::Custom(name) => custom.entry(name).or_default().push((at, index)),
                     Target::All => candidates.all.push((at, index)),
@@ -270,13 +253,8 @@ impl<'s, 'p> Cascade<'s, 'p> {
             }
         }
         self.spend(count)?;
-        if !candidates.all.is_empty() {
-            for property in Property::all().filter(|property| !property.is_beyond_all()) {
-                properties.entry(property).or_default();
-            }
-        }
-
-        self.spend(properties.len())?;
+        let nothing = CustomProperties::default();
+        let inherited = parent.map_or(&nothing, |parent| &parent.custom);
         let mut variables = Variables {
             candidates: &candidates,
             places: &custom,
@@ -286,32 +264,49 @@ impl<'s, 'p> Cascade<'s, 'p> {
             cycle: usize::MAX,
             left: self.work,
         };
-        let mut style = Style::default();
+        let mut builder = Builder::new(parent, self.root_font, &self.rules.device);
+
+        // First the direction, which tells what the logical properties are.
+        let direction = Longhand::same(Property::Direction);
+        if let Some(places) = longhands.remove(&direction) {
+            builder.set(Property::Direction, &variables.winner(&places, &[]));
+        }
+        let direction = builder.computed.direction.direction;
+        let mut properties: BTreeMap<Property, Vec<Place>> = BTreeMap::new();
+        for (longhand, places) in longhands {
+            let all = properties.entry(longhand.property(direction)).or_default();
+            all.extend(places);
+            all.sort_unstable();
+        }
+        if !candidates.all.is_empty() {
+            for property in Property::ALL {
+                if !property.is_beyond_all() {
+                    properties.entry(*property).or_default();
+                }
+            }
+        }
         for (property, places) in &properties {
             let all = if property.is_beyond_all() {
                 &[][..]
             } else {
                 &candidates.all
             };
-            let result = variables.winner(places, all);
-            let result = match result {
-                Winner::Value(value) => Cascaded::Value(value),
-                Winner::Inherit => Cascaded::Inherit,
-                Winner::Initial => Cascaded::Initial,
-                Winner::Unset | Winner::Invalid => default(*property),
-            };
-            style.properties.insert(*property, result);
+            let winner = variables.winner(places, all);
+            if let Winner::Value(value) = &winner {
+                variables.spend(&value.values());
+            }
+            builder.set(*property, &winner);
         }
         for name in custom.keys() {
             variables.get(name);
         }
         let Variables { known, left, .. } = variables;
         self.work = left;
-        self.spend(1)?;
-        style.custom = Arc::clone(inherited);
+        self.spend(properties.len().saturating_add(1))?;
+        let mut custom = Arc::clone(inherited);
         if !known.is_empty() {
             self.spend(inherited.len())?;
-            let all = Arc::make_mut(&mut style.custom);
+            let all = Arc::make_mut(&mut custom);
             for (name, value) in known {
                 match value {
                     Some(value) => all.insert(name, value),
@@ -319,7 +314,186 @@ impl<'s, 'p> Cascade<'s, 'p> {
                 };
             }
         }
-        Ok(style)
+        if parent.is_none() {
+            self.root_font = builder.computed.font.sizes();
+        }
+        let (computed, has_items) = builder.finish();
+        Ok(Style {
+            computed,
+            custom,
+            pseudo_elements: Vec::new(),
+            has_items,
+        })
+    }
+}
+
+/// Computes the values of an element. They must be set in the order of the properties,
+/// since lengths depend on the font.
+struct Builder<'b> {
+    parent: Option<&'b Style>,
+    computed: Computed,
+    reader: Reader,
+    /// Whether the size of the font is known, and then its other properties.
+    knows_size: bool,
+    knows_font: bool,
+}
+
+impl<'b> Builder<'b> {
+    fn new(parent: Option<&'b Style>, root_font: FontSizes, device: &Device) -> Self {
+        let inherited = parent.map_or(&*INITIAL, |parent| &parent.computed);
+        Self {
+            parent,
+            computed: Computed::inherit(inherited),
+            reader: Reader {
+                units: Units {
+                    font: inherited.font.sizes(),
+                    root_font,
+                    ..device.units
+                },
+                parent_size: inherited.font.size.0,
+                parent_weight: inherited.font.weight.0,
+                pixel_ratio: device.pixel_ratio,
+            },
+            knows_size: false,
+            knows_font: false,
+        }
+    }
+
+    fn set(&mut self, property: Property, winner: &Winner) {
+        if !self.knows_size && property > Property::FontSize {
+            self.knows_size = true;
+            // The height of a line is still that of the parent, for `line-height: 1lh`.
+            self.reader.units.font = FontSizes {
+                line_height: self.reader.units.font.line_height,
+                ..self.computed.font.sizes()
+            };
+            self.set_root_font();
+        }
+        if !self.knows_font && !property.is_of_font() && property > Property::FontSize {
+            self.knows_font = true;
+            self.reader.units.font = self.computed.font.sizes();
+            self.set_root_font();
+        }
+        let from_parent = match winner {
+            Winner::Value(value) => {
+                let values = value.values();
+                let is_valid = self.computed.set(property, &values, &self.reader).is_some();
+                // The colour of the text cannot be that of the text itself.
+                let is_itself =
+                    property == Property::Color && self.computed.text.color == Color::Current;
+                if is_valid && !is_itself {
+                    return;
+                }
+                property.is_inherited()
+            }
+            Winner::Inherit => true,
+            Winner::Initial => false,
+            Winner::Unset | Winner::Invalid => property.is_inherited(),
+        };
+        let from = self.parent.filter(|_| from_parent);
+        let from = from.map_or(&*INITIAL, |parent| &parent.computed);
+        self.computed.copy(property, from);
+    }
+
+    fn set_root_font(&mut self) {
+        if self.parent.is_none() {
+            self.reader.units.root_font = self.reader.units.font;
+        }
+    }
+
+    /// Brings values in line that depend on each other. Also tells whether what is in
+    /// the element are items.
+    fn finish(mut self) -> (Computed, bool) {
+        let boxes = &self.computed.boxes;
+        let is_positioned = matches!(boxes.position, Position::Absolute | Position::Fixed);
+        let mut display = boxes.display;
+        let is_item = self.parent.is_some_and(|parent| parent.has_items);
+        if self.parent.is_none() && display == Display::Contents {
+            display = Display::BLOCK;
+        }
+        if is_positioned || is_item || self.parent.is_none() || boxes.float != Float::None {
+            display = display.as_block();
+        }
+        let float = if is_positioned {
+            Float::None
+        } else {
+            boxes.float
+        };
+        // One side cannot be seen beyond the box if the other scrolls.
+        let (mut x, mut y) = (boxes.overflow_x, boxes.overflow_y);
+        let scrolls = |overflow| !matches!(overflow, Overflow::Visible | Overflow::Clip);
+        if scrolls(x) || scrolls(y) {
+            for overflow in [&mut x, &mut y] {
+                *overflow = match *overflow {
+                    Overflow::Visible => Overflow::Auto,
+                    Overflow::Clip => Overflow::Hidden,
+                    other => other,
+                };
+            }
+        }
+        if (display, float, x, y)
+            != (
+                boxes.display,
+                boxes.float,
+                boxes.overflow_x,
+                boxes.overflow_y,
+            )
+        {
+            let boxes = Arc::make_mut(&mut self.computed.boxes);
+            boxes.display = display;
+            boxes.float = float;
+            boxes.overflow_x = x;
+            boxes.overflow_y = y;
+        }
+
+        // A border without a line has no width.
+        let border = &self.computed.border;
+        let is_none = |style| matches!(style, BorderStyle::None | BorderStyle::Hidden);
+        let sides = [
+            (border.top_style, border.top_width),
+            (border.right_style, border.right_width),
+            (border.bottom_style, border.bottom_width),
+            (border.left_style, border.left_width),
+        ];
+        let widths = sides.map(|(style, width)| if is_none(style) { Pixels(0.0) } else { width });
+        if widths != sides.map(|(_, width)| width) {
+            let border = Arc::make_mut(&mut self.computed.border);
+            [
+                border.top_width,
+                border.right_width,
+                border.bottom_width,
+                border.left_width,
+            ] = widths;
+        }
+
+        if self.computed.text.align == TextAlign::MatchParent {
+            let parent = self.parent.map_or(&*INITIAL, |parent| &parent.computed);
+            let is_ltr = parent.direction.direction == TextDirection::Ltr;
+            Arc::make_mut(&mut self.computed.text).align = match (parent.text.align, is_ltr) {
+                (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Left,
+                (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Right,
+                (align, _) => align,
+            };
+        }
+
+        let has_items = display.has_items() || display == Display::Contents && is_item;
+        (self.computed, has_items)
+    }
+}
+
+impl FontStyle {
+    /// What the font measures, as far as can be told from its size.
+    fn sizes(&self) -> FontSizes {
+        let sizes = FontSizes::assumed(self.size.0);
+        let line_height = match self.line_height {
+            LineHeight::Normal => sizes.line_height,
+            LineHeight::Number(number) => number * sizes.size,
+            LineHeight::Length(length) => length,
+        };
+        FontSizes {
+            line_height,
+            ..sizes
+        }
     }
 }
 
@@ -340,6 +514,41 @@ enum Winner {
     Unset,
     /// A `var()` has no value.
     Invalid,
+}
+
+impl Winner {
+    /// The value that a shorthand means without its being written.
+    fn meant(text: &str) -> Self {
+        if text == "initial" {
+            return Self::Initial;
+        }
+        Self::Value(Value::whole(Source::new(text)))
+    }
+}
+
+impl Value {
+    /// The part of it that is for the property of a declaration, if that was written
+    /// as a shorthand.
+    fn part_for(self, declared: &Declared) -> Winner {
+        let (Declaring::PartOf(shorthand, _), Target::Property(longhand)) =
+            (declared.value, &declared.target)
+        else {
+            return Winner::Value(self);
+        };
+        let pieces = shorthand.expand(&self.values()).unwrap_or_default();
+        let piece = pieces.into_iter().find(|(other, _)| other == longhand);
+        match piece {
+            Some((_, Piece::Written(values))) => {
+                let span = self.source.span(&values);
+                Winner::Value(Self {
+                    source: self.source,
+                    span,
+                })
+            }
+            Some((_, Piece::Meant(text))) => Winner::meant(text),
+            None => Winner::Invalid,
+        }
+    }
 }
 
 /// Which declarations still count, after some that say `revert` and the like.
@@ -385,6 +594,12 @@ struct Variables<'c, 'm> {
 }
 
 impl Variables<'_, '_> {
+    /// Counts the work of reading a value.
+    fn spend(&mut self, values: &Values<'_>) {
+        let count = u64::try_from(values.count_tokens()).unwrap_or(u64::MAX);
+        self.left = self.left.saturating_sub(count);
+    }
+
     /// The value of a custom property, if it has one.
     fn get(&mut self, name: &str) -> Option<Value> {
         let Some(places) = self.places.get(name) else {
@@ -448,9 +663,13 @@ impl Variables<'_, '_> {
             if !reverted.allows(level, rule) {
                 continue;
             }
+            let span = match declared.value {
+                Declaring::Written(span) | Declaring::PartOf(_, span) => span,
+                Declaring::Meant(text) => return Winner::meant(text),
+            };
             let mut value = Value {
                 source: Arc::clone(rule.source),
-                span: declared.value,
+                span,
             };
             if declared.has_variables {
                 if self.left == 0 {
@@ -463,13 +682,12 @@ impl Variables<'_, '_> {
                     return Winner::Invalid;
                 };
                 value = Value::whole(source);
-                let count = u64::try_from(value.values().count_tokens()).unwrap_or(u64::MAX);
-                self.left = self.left.saturating_sub(count);
+                self.spend(&value.values());
             }
             match Keyword::read(&value.values()) {
                 // `all` can only be a keyword.
                 None if declared.target == Target::All => return Winner::Unset,
-                None => return Winner::Value(value),
+                None => return value.part_for(declared),
                 Some(Keyword::Initial) => return Winner::Initial,
                 Some(Keyword::Inherit) => return Winner::Inherit,
                 Some(Keyword::Unset) => return Winner::Unset,

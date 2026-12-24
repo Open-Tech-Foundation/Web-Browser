@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use crate::token::{Bracket, Number, TokenKind};
 use crate::values::{Value, Values};
 
@@ -63,6 +65,8 @@ pub(crate) struct Dimension {
     frequency: i8,
     /// In device pixels per CSS pixel.
     resolution: i8,
+    /// In percent, where that is not a length.
+    percentage: i8,
 }
 
 impl Dimension {
@@ -72,6 +76,7 @@ impl Dimension {
         time: 0,
         frequency: 0,
         resolution: 0,
+        percentage: 0,
     };
     pub(crate) const LENGTH: Self = Self {
         length: 1,
@@ -94,6 +99,11 @@ impl Dimension {
         ..Self::NUMBER
     };
 
+    pub(crate) const PERCENTAGE: Self = Self {
+        percentage: 1,
+        ..Self::NUMBER
+    };
+
     fn combine(self, other: Self, step: impl Fn(i8, i8) -> Option<i8>) -> Option<Self> {
         Some(Self {
             length: step(self.length, other.length)?,
@@ -101,6 +111,7 @@ impl Dimension {
             time: step(self.time, other.time)?,
             frequency: step(self.frequency, other.frequency)?,
             resolution: step(self.resolution, other.resolution)?,
+            percentage: step(self.percentage, other.percentage)?,
         })
     }
 }
@@ -109,6 +120,9 @@ impl Dimension {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Quantity {
     pub(crate) value: f64,
+    /// How many percent of a length that is not known yet are to be added, if there is
+    /// a `%` in it.
+    percent: Option<f64>,
     pub(crate) dimension: Dimension,
 }
 
@@ -116,9 +130,55 @@ impl Quantity {
     fn number(value: f64) -> Self {
         Self {
             value,
+            percent: None,
             dimension: Dimension::NUMBER,
         }
     }
+}
+
+/// What a `%` means for a property.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Percent {
+    /// It is not valid.
+    No,
+    /// It is a value of its own, and not a length.
+    Itself,
+    /// It is of a length that is not known yet.
+    OfLength,
+    /// It is of this length.
+    Of(f64),
+}
+
+/// What a number counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs, reason = "they say it themselves")]
+pub enum Kind {
+    Number,
+    Percentage,
+    Length,
+    Angle,
+    Time,
+    Frequency,
+    Resolution,
+}
+
+/// A number, a percentage or a number with a unit, or what a function made of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Amount {
+    /// In CSS pixels, degrees, seconds, hertz or device pixels per CSS pixel. It can be
+    /// infinite, but not NaN.
+    pub value: f64,
+    /// How many percent of the length that is not known yet are to be added, if there
+    /// is a `%` in it.
+    pub percent: Option<f64>,
+    /// What it counts.
+    pub kind: Kind,
+    /// Whether a function made it. If so, a value that is out of range is brought into
+    /// it, and is not an error.
+    pub is_calculated: bool,
+    /// Whether `value` and `percent` are all there is to it. If not, as for
+    /// `min(10px, 5%)`, it is to be asked for again when the length is known.
+    pub is_linear: bool,
 }
 
 impl Units {
@@ -141,7 +201,41 @@ impl Units {
         };
         Some(Quantity {
             value: number.value * scale,
+            percent: None,
             dimension,
+        })
+    }
+
+    /// Reads a number of any kind. `None` if the value is not one.
+    #[must_use]
+    pub fn amount(&self, value: &Value<'_>, percent: Percent) -> Option<Amount> {
+        let calculator = Calculator {
+            units: self,
+            percent,
+            is_linear: Cell::new(true),
+        };
+        let (quantity, is_calculated) = match value {
+            Value::Function(name, inside) => (calculator.call(name, inside, 0)?, true),
+            Value::Token(TokenKind::Ident(_)) | Value::Block(..) => return None,
+            _ => (calculator.operand(value.clone(), 0)?, false),
+        };
+        let kind = match quantity.dimension {
+            Dimension::NUMBER => Kind::Number,
+            Dimension::PERCENTAGE => Kind::Percentage,
+            Dimension::LENGTH => Kind::Length,
+            Dimension::ANGLE => Kind::Angle,
+            Dimension::TIME => Kind::Time,
+            Dimension::FREQUENCY => Kind::Frequency,
+            Dimension::RESOLUTION => Kind::Resolution,
+            _ => return None,
+        };
+        let known = |value: f64| if value.is_nan() { 0.0 } else { value };
+        Some(Amount {
+            value: known(quantity.value),
+            percent: quantity.percent.map(known),
+            kind,
+            is_calculated,
+            is_linear: calculator.is_linear.get(),
         })
     }
 
@@ -191,11 +285,38 @@ impl Units {
     /// The result of `calc()` or another function of mathematics. `None` if it is not
     /// one, or not valid. It is never NaN, but can be infinite.
     pub(crate) fn function(&self, name: &str, inside: &Values<'_>) -> Option<Quantity> {
-        let Quantity { value, dimension } = self.call(name, inside, 0)?;
+        let calculator = Calculator {
+            units: self,
+            percent: Percent::No,
+            is_linear: Cell::new(true),
+        };
+        let quantity = calculator.call(name, inside, 0)?;
         Some(Quantity {
-            value: if value.is_nan() { 0.0 } else { value },
-            dimension,
+            value: if quantity.value.is_nan() {
+                0.0
+            } else {
+                quantity.value
+            },
+            ..quantity
         })
+    }
+}
+
+/// Works out one function and all that is in it.
+struct Calculator<'u> {
+    units: &'u Units,
+    percent: Percent,
+    is_linear: Cell<bool>,
+}
+
+impl Calculator<'_> {
+    /// Notes that a percentage of what is not known was used in a way that is not just
+    /// adding.
+    fn uses(&self, quantity: Quantity) -> Quantity {
+        if quantity.percent.is_some() {
+            self.is_linear.set(false);
+        }
+        quantity
     }
 
     fn call(&self, name: &str, inside: &Values<'_>, depth: u8) -> Option<Quantity> {
@@ -215,14 +336,19 @@ impl Units {
                 parts.next();
             }
         }
-        let first = self.sum(parts.next()?, depth)?;
-        let Quantity { value, dimension } = first;
+        let mut first = self.sum(parts.next()?, depth)?;
+        if name != "calc" {
+            first = self.uses(first);
+        }
+        let Quantity {
+            value, dimension, ..
+        } = first;
         let number = |value| Some(Quantity::number(value));
         let one = match name.as_str() {
             "calc" => Some(first),
             "abs" => Some(Quantity {
                 value: value.abs(),
-                dimension,
+                ..first
             }),
             "sign" if value == 0.0 || value.is_nan() => number(value),
             "sign" => number(value.signum()),
@@ -239,7 +365,8 @@ impl Units {
             for part in parts {
                 let next = self
                     .sum(part, depth)
-                    .filter(|next| next.dimension == dimension)?;
+                    .filter(|next| next.dimension == dimension)
+                    .map(|next| self.uses(next))?;
                 result = if name == "min" {
                     min(result, next.value)
                 } else {
@@ -248,13 +375,14 @@ impl Units {
             }
             return Some(Quantity {
                 value: result,
-                dimension,
+                ..first
             });
         }
         let second = match parts.next() {
             Some(part) => self
                 .sum(part, depth)
-                .filter(|second| second.dimension == dimension)?,
+                .filter(|second| second.dimension == dimension)
+                .map(|second| self.uses(second))?,
             None if name == "round" && dimension == Dimension::NUMBER => Quantity::number(1.0),
             None => return None,
         };
@@ -268,19 +396,19 @@ impl Units {
         parts
             .next()
             .is_none()
-            .then_some(Quantity { value, dimension })
+            .then_some(Quantity { value, ..first })
     }
 
     fn clamp(&self, parts: [Values<'_>; 3], depth: u8) -> Option<Quantity> {
         let [low, middle, high] = parts;
-        let result = self.sum(middle, depth)?;
+        let result = self.uses(self.sum(middle, depth)?);
         let limit = |part: Values<'_>, none: f64| {
             if matches!(part.clone().only(), Some(Value::Token(TokenKind::Ident(name)))
                 if name.eq_ignore_ascii_case("none"))
             {
                 return Some(none);
             }
-            let limit = self.sum(part, depth)?;
+            let limit = self.uses(self.sum(part, depth)?);
             (limit.dimension == result.dimension).then_some(limit.value)
         };
         let high = limit(high, f64::INFINITY)?;
@@ -312,6 +440,10 @@ impl Units {
                 return None;
             }
             total.value += sign * next.value;
+            total.percent = match (total.percent, next.percent) {
+                (None, None) => None,
+                (a, b) => Some(a.unwrap_or(0.0) + sign * b.unwrap_or(0.0)),
+            };
         }
     }
 
@@ -328,14 +460,22 @@ impl Units {
             }
             next.skip_whitespace();
             let by = self.operand(next.next()?, depth)?;
+            if !is_times || total.percent.is_some() {
+                self.uses(by);
+            }
             total = if is_times {
                 Quantity {
                     value: total.value * by.value,
+                    percent: match (total.percent, by.percent) {
+                        (Some(percent), _) => Some(percent * by.value),
+                        (None, percent) => percent.map(|percent| percent * total.value),
+                    },
                     dimension: total.dimension.combine(by.dimension, i8::checked_add)?,
                 }
             } else {
                 Quantity {
                     value: total.value / by.value,
+                    percent: total.percent.map(|percent| percent / by.value),
                     dimension: total.dimension.combine(by.dimension, i8::checked_sub)?,
                 }
             };
@@ -346,7 +486,20 @@ impl Units {
     fn operand(&self, value: Value<'_>, depth: u8) -> Option<Quantity> {
         match value {
             Value::Token(TokenKind::Number(number)) => Some(Quantity::number(number.value)),
-            Value::Token(TokenKind::Dimension(number, unit)) => self.dimension(*number, unit),
+            Value::Token(TokenKind::Dimension(number, unit)) => self.units.dimension(*number, unit),
+            Value::Token(TokenKind::Percentage(number)) => {
+                let (value, percent, dimension) = match self.percent {
+                    Percent::No => return None,
+                    Percent::Itself => (number.value, None, Dimension::PERCENTAGE),
+                    Percent::OfLength => (0.0, Some(number.value), Dimension::LENGTH),
+                    Percent::Of(all) => (all * number.value / 100.0, None, Dimension::LENGTH),
+                };
+                Some(Quantity {
+                    value,
+                    percent,
+                    dimension,
+                })
+            }
             Value::Token(TokenKind::Ident(name)) => {
                 let value = match name.to_ascii_lowercase().as_str() {
                     "e" => std::f64::consts::E,
@@ -564,6 +717,53 @@ mod tests {
         ] {
             assert_eq!(result(css), None, "{css}");
         }
+    }
+
+    #[test]
+    fn percentages() {
+        let amount = |css: &str, percent| {
+            let source = Source::new(css);
+            units().amount(&source.values().only()?, percent)
+        };
+        for (css, value, percent, is_linear) in [
+            ("5%", 0.0, Some(5.0), true),
+            ("5px", 5.0, None, true),
+            ("calc(5px)", 5.0, None, true),
+            ("calc(10px - 5%)", 10.0, Some(-5.0), true),
+            ("calc(2 * (1em + 5%) / 4)", 5.0, Some(2.5), true),
+            ("calc(5% - 5%)", 0.0, Some(0.0), true),
+            ("calc(10px * 5% / 1px)", 0.0, Some(50.0), true),
+        ] {
+            let amount = amount(css, Percent::OfLength).unwrap();
+            assert_eq!(amount.kind, Kind::Length, "{css}");
+            assert_eq!((amount.value, amount.percent), (value, percent), "{css}");
+            assert_eq!(amount.is_linear, is_linear, "{css}");
+        }
+        for (css, at_200) in [
+            ("min(5%, 1px)", 1.0),
+            ("max(5%, 1px)", 10.0),
+            ("clamp(1%, 50px, 10%)", 20.0),
+            ("calc(1px * sign(5% - 100px))", -1.0),
+            ("calc(5% * 5% / 1px)", 100.0),
+            ("calc(20px * 1px / 5%)", 2.0),
+            ("round(7%, 10px)", 10.0),
+            ("mod(15px, 5%)", 5.0),
+        ] {
+            assert!(!amount(css, Percent::OfLength).unwrap().is_linear, "{css}");
+            let known = amount(css, Percent::Of(200.0)).unwrap();
+            assert_eq!((known.value, known.percent), (at_200, None), "{css}");
+            assert!(known.is_linear, "{css}");
+        }
+        assert_eq!(
+            amount("5%", Percent::Itself).unwrap().kind,
+            Kind::Percentage
+        );
+        assert_eq!(amount("5%", Percent::No), None);
+        assert_eq!(amount("calc(1px + 5%)", Percent::Itself), None);
+        assert_eq!(amount("calc(1 + 5%)", Percent::OfLength), None);
+        assert_eq!(amount("calc(1px * 1px)", Percent::No), None);
+        assert_eq!(amount("(1px)", Percent::No), None);
+        assert_eq!(amount("pi", Percent::No), None);
     }
 
     #[test]

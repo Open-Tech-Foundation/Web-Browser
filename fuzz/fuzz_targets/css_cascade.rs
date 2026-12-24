@@ -1,14 +1,12 @@
 //! Any text as a style sheet, and what is after U+0001 as a `style` attribute, for a
 //! small page: nothing may panic or take long, no `var()` may be left, and the same
-//! must come out twice.
+//! values must come out twice.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_page::parse_document;
-use otf_browser_style::{
-    Cascade, Cascaded, CustomProperties, Origin, Page, PageState, Rules, StyleSheet,
-};
+use otf_browser_style::{Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet};
 
 fuzz_target!(|bytes: &[u8]| {
     let text = String::from_utf8_lossy(bytes);
@@ -40,25 +38,24 @@ fuzz_target!(|bytes: &[u8]| {
     let run = || {
         let rules = Rules::new(&sheets, &device);
         let mut cascade = Cascade::new(&rules, 1_000_000);
-        let mut custom = CustomProperties::default();
+        let mut parent: Option<Style> = None;
         let mut out = String::new();
+        // Each is taken as the parent of the next, which is as good as any other.
         for (node, _) in document.descendants(document.root()) {
             let Some(element) = page.element(node) else {
                 continue;
             };
-            let Ok(style) = cascade.style(element, &custom) else {
+            let Ok(style) = cascade.style(element, parent.as_ref()) else {
                 break;
             };
             for value in style.custom.values() {
                 assert_eq!(value.values().has_variables(), Some(false));
             }
-            for (property, value) in &style.properties {
-                if let Cascaded::Value(value) = value {
-                    assert_eq!(value.values().has_variables(), Some(false));
-                    out += &format!("{}:{};", property.name(), value.values().text());
-                }
+            for property in Property::ALL {
+                out += &style.computed.show(*property);
+                out.push(';');
             }
-            custom = style.custom;
+            parent = Some(style);
         }
         out
     };

@@ -80,6 +80,12 @@ enum Reader<'a> {
 }
 
 impl StyleSheet {
+    /// The browser's own, for how HTML looks where the page says nothing.
+    #[must_use]
+    pub fn user_agent() -> Self {
+        Self::new(include_str!("user_agent.css"), Origin::UserAgent)
+    }
+
     /// Reads a style sheet. What is not valid or not supported is left out.
     #[must_use]
     pub fn new(css: &str, origin: Origin) -> Self {
@@ -275,11 +281,11 @@ fn supports(condition: &Values<'_>) -> bool {
     let holds = condition.condition(&|value| match value {
         Value::Block(Bracket::Round, inside) => {
             let source = Source::new("");
-            let declared = inside
+            let is_known = inside
                 .as_declaration()
-                .and_then(|d| Declared::read(&source, &d));
+                .is_some_and(|declaration| !Declared::read(&source, &declaration).is_empty());
             // Unlike in `@media`, what is not known is not so.
-            inside.is_any_value().then_some(declared.is_some())
+            inside.is_any_value().then_some(is_known)
         }
         Value::Function(name, inside) if name.eq_ignore_ascii_case("selector") => {
             Some(SelectorList::parse(inside).is_some_and(|list| list.iter().count() == 1))
@@ -303,11 +309,49 @@ impl Attribute {
         let declarations = source
             .values()
             .declarations()
-            .filter_map(|declaration| Declared::read(&source, &declaration))
+            .flat_map(|declaration| Declared::read(&source, &declaration))
             .collect();
         Self {
             source,
             declarations,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mistake in our own style sheet would only be left out.
+    #[test]
+    fn our_own_is_valid() {
+        let source = Source::new(include_str!("user_agent.css"));
+        let mut blocks: Vec<Values<'_>> = Vec::new();
+        for rule in source.values().rules() {
+            match rule {
+                Rule::Qualified(rule) => {
+                    assert!(
+                        SelectorList::parse(&rule.prelude).is_some(),
+                        "{}",
+                        rule.prelude.text()
+                    );
+                    blocks.push(rule.block);
+                }
+                Rule::At(rule) => assert!(rule.block.is_some(), "{}", rule.name),
+            }
+        }
+        assert!(blocks.len() > 50);
+        for content in blocks.iter().flat_map(Values::contents) {
+            let Content::Declaration(declaration) = content else {
+                panic!("a rule in a rule");
+            };
+            let is_known = !Declared::read(&source, &declaration).is_empty();
+            assert!(
+                is_known,
+                "{}: {}",
+                declaration.name,
+                declaration.value.text()
+            );
         }
     }
 }

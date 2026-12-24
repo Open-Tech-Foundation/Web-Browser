@@ -7,8 +7,26 @@ ROOT = Path(__file__).parent.parent.resolve()
 COMMIT = "ec7edc53e50c2a4068c288a6149747d318341f7c"
 WPT = ROOT / "target/wpt"
 FOLDERS = [
+    "css/css-align/parsing",
+    "css/css-backgrounds/parsing",
+    "css/css-borders/parsing",
+    "css/css-box/parsing",
     "css/css-cascade",
+    "css/css-color/parsing",
+    "css/css-display/parsing",
+    "css/css-flexbox/parsing",
+    "css/css-fonts/parsing",
+    "css/css-inline/parsing",
+    "css/css-lists/parsing",
+    "css/css-logical/parsing",
+    "css/css-overflow/parsing",
+    "css/css-position/parsing",
+    "css/css-sizing/parsing",
+    "css/css-tables/parsing",
+    "css/css-text/parsing",
+    "css/css-ui/parsing",
     "css/css-variables",
+    "css/css-writing-modes/parsing",
     "css/mediaqueries",
     "css/selectors/parsing",
     "dom/nodes",
@@ -51,3 +69,24 @@ def unquote(text):
 
 def without_comments(text):
     return re.sub(rf"{STRING}|//[^\n]*|/\*.*?\*/", lambda m: m[1] or "", text, flags=re.S)
+
+
+def styles(questions):
+    """Asks the example program for values. Each question is a property, a selector and a page."""
+    lines = [f"800 600 {prop} {selector.encode().hex()} {page.encode().hex()}" for prop, selector, page in questions]
+    run = subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "--release", "-p", "otf-browser-page", "--example", "style"],
+        cwd=ROOT, input="\n".join(lines) + "\n", stdout=subprocess.PIPE, encoding="utf-8")
+    results = run.stdout.split("\n")[:-1]
+    if run.returncode or len(results) != len(questions):
+        raise SystemExit(f"{len(questions)} questions, but {len(results)} results; the next was {questions[len(results)]}")
+    return results
+
+
+def normal(value):
+    """What a value comes to, however it was written, as far as the tests need it."""
+    value = re.sub(r"/\*.*?\*/", " ", value).strip().lower()
+    value = re.sub(r"\s*([,()])\s*", r"\1", re.sub(r"\s+", " ", value))
+    for colour, name in {"0,128,0": "green", "255,0,0": "red", "0,0,255": "blue", "255,255,0": "yellow", "0,0,0": "black"}.items():
+        value = value.replace(f"rgb({colour})", name)
+    return re.sub(r"\d+(\.\d+)?e[+-]?\d+", lambda number: f"{float(number[0]):.15g}", value)
