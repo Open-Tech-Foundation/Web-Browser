@@ -59,8 +59,8 @@ pub struct Paragraph<'a> {
     pub indent: Length,
     /// What the text consists of, without gaps.
     pub pieces: Vec<Piece<'a>>,
-    /// The inline boxes. None is empty.
-    pub boxes: Vec<InlineBox>,
+    /// The inline boxes, those around others first.
+    pub boxes: Vec<InlineBox<'a>>,
 }
 
 /// A part of a paragraph.
@@ -94,9 +94,13 @@ pub enum PieceKind<'a> {
 }
 
 /// An inline box in a paragraph.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InlineBox {
-    /// What is in it.
+#[derive(Clone, Debug)]
+pub struct InlineBox<'a> {
+    /// Its own style.
+    pub style: &'a Computed,
+    /// Which one it is directly in.
+    pub inside: Option<usize>,
+    /// What is in it. That may be nothing.
     pub range: Range<usize>,
     /// Its margin, border and padding on the side where text begins.
     pub start: [Length; 3],

@@ -29,7 +29,8 @@
   can read without running scripts.
 - The layout engine, so far for blocks, their margins, images, floating boxes, lines of
   text with inline boxes, boxes with a `position`, and flexboxes. It tells how far each
-  box can be scrolled. OTF Fonts shapes the text and breaks the lines, so far with the one font that
+  box can be scrolled. OTF Fonts shapes the text and breaks the lines, also
+  where wrapping and spacing differ inside a line, so far with the one font that
   comes with the browser. After a change only what it affects is laid out again. Nothing
   is drawn yet.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).

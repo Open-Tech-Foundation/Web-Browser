@@ -180,7 +180,7 @@ fn an_inline_box_makes_its_line_higher() {
 #[test]
 fn boxes_shrink_to_their_lines() {
     let width = |html: &str| {
-        let page = format!("{STYLE}<div id=t style='float:left'>{html}</div>");
+        let page = format!("{STYLE}<div id=t style='float:left;width:auto'>{html}</div>");
         Laid::new(&page).size("t").0
     };
     let word = width("words");
@@ -231,6 +231,46 @@ fn text_has_glyphs() {
 }
 
 #[test]
+fn empty_boxes_with_edges_take_room() {
+    let width = |html: &str, id: &str| Laid::new(&format!("{STYLE}{html}")).size(id).0;
+    let height = |html: &str| Laid::new(&format!("{STYLE}{html}")).size("p").1;
+    let plain = width("<p id=p style='float:left;width:auto'>ab", "p");
+    let padded = "<p id=p style='float:left;width:auto'>a<u id=u style='padding:0 5px'></u>b";
+    assert!((width(padded, "p") - plain - 10.0).abs() < 0.1);
+    assert!((width(padded, "u") - 10.0).abs() < 0.1);
+    // They have a line also without any text, but only with an edge.
+    let one = height("<p id=p>a");
+    assert!((height("<p id=p><u style='padding-left:1px'></u>") - one).abs() < 0.1);
+    assert!((height("<p id=p>a<br><u style='padding-left:1px'></u>") - 2.0 * one).abs() < 0.1);
+    assert!((height("<p id=p>a<br><u></u>") - one).abs() < 0.1);
+}
+
+#[test]
+fn wrapping_and_spaces_can_differ_in_a_line() {
+    let size = |html: &str| Laid::new(&format!("{STYLE}{html}")).size("p");
+    let one = size("<p id=p>a").1;
+    let lines = |html: &str| (size(html).1 / one).round();
+    let words = |style: &str| format!("<p id=p style='width:1px'>a <u style='{style}'>b c d</u> e");
+    assert!((lines(&words("")) - 5.0).abs() < 0.1);
+    assert!((lines(&words("white-space:nowrap")) - 3.0).abs() < 0.1);
+    // Spaces at the end of a line count if they are kept.
+    let wide = |style: &str| {
+        size(&format!(
+            "<p id=p style='float:left;width:auto;{style}'>ab   "
+        ))
+        .0
+    };
+    assert!(wide("white-space:pre") > wide("") + 5.0);
+    let spaced = |style: &str| {
+        size(&format!(
+            "<p id=p style='float:left;width:auto;{style}'>a b c"
+        ))
+        .0
+    };
+    assert!((spaced("word-spacing:9px") - spaced("") - 18.0).abs() < 0.1);
+}
+
+#[test]
 fn a_page_with_much_text_stops() {
     // Each of the floating boxes would have the long line tried again.
     let float = "<b style='float:left;width:1px;height:1px'></b>";
@@ -240,10 +280,11 @@ fn a_page_with_much_text_stops() {
         "a ".repeat(50_000)
     );
     assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));
-    // Empty boxes in a long line, and deep ones in many lines.
+    // Empty boxes in a long line are only as much work as there are of them.
     let empty = "a <u></u>".repeat(20_000);
     let html = format!("{STYLE}<p style='white-space:nowrap'>{empty}");
-    assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));
+    assert!(lay_out(&html, 1_000_000).is_ok());
+    // Deep ones in many lines are more.
     let deep = "<u>".repeat(500);
     let html = format!("{STYLE}<p>{deep}{}", "a<br>".repeat(5_000));
     assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));

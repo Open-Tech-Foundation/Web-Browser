@@ -47,15 +47,11 @@ struct Text<'a> {
     prepared: Rc<dyn Prepared + 'a>,
     pieces: Vec<Part>,
     objects: Vec<Option<Object>>,
-    boxes: Vec<InlinePart>,
-    /// Inline boxes with nothing in them.
-    empty: VecDeque<InlinePart>,
+    boxes: Vec<InlinePart<'a>>,
     /// Floating boxes, and where they are.
     floats: VecDeque<Apart>,
     /// The same for absolutely positioned ones.
     waiting: VecDeque<Apart>,
-    /// How long the text is.
-    length: usize,
     /// Whether it ends with a line break, so that what follows is below its last line.
     ends_with_break: bool,
     /// How far the first line is moved in.
@@ -79,9 +75,11 @@ struct Part {
 }
 
 /// An inline box, or a part of one that blocks have cut.
-#[derive(Clone)]
-struct InlinePart {
+struct InlinePart<'a> {
     id: BoxId,
+    style: &'a Computed,
+    /// The one that it is directly in.
+    inside: Option<usize>,
     range_start: usize,
     range_end: usize,
     /// When it begins and ends among the other things in the lines.
@@ -97,7 +95,7 @@ struct InlinePart {
     line: Length,
 }
 
-impl InlinePart {
+impl InlinePart<'_> {
     /// What it is in a line, and how far that reaches above its baseline.
     fn fragment(&self, width: Length) -> (Length, Fragment) {
         let above = self.metrics.ascent + self.padding.top + self.border.top;
@@ -181,10 +179,8 @@ impl<'a> Text<'a> {
             pieces: Vec::new(),
             objects: Vec::new(),
             boxes: Vec::new(),
-            empty: VecDeque::new(),
             floats: VecDeque::new(),
             waiting: VecDeque::new(),
-            length: lines.text.len(),
             ends_with_break: lines.text.ends_with('\n'),
             indent: Length::of(&source.style.text.indent.length, width),
         };
@@ -211,6 +207,8 @@ impl<'a> Text<'a> {
                     let start = if is_rtl { right } else { left };
                     let part = InlinePart {
                         id,
+                        style: &inner.style,
+                        inside: open.last().map(|(place, _)| *place),
                         range_start: at,
                         range_end: at,
                         opened: order,
@@ -304,13 +302,9 @@ impl<'a> Text<'a> {
             }
         }
 
-        // Boxes with nothing in them are of no interest to the text.
-        let is_empty = |part: &InlinePart| part.range_start == part.range_end;
-        text.empty = (text.boxes.iter().filter(|part| is_empty(part)))
-            .cloned()
-            .collect();
-        text.boxes.retain(|part| !is_empty(part));
         let boxes = text.boxes.iter().map(|part| InlineBox {
+            style: part.style,
+            inside: part.inside,
             range: part.range_start..part.range_end,
             start: part.start,
             end: part.end,
@@ -450,7 +444,7 @@ pub(crate) async fn add<'a>(
     let mut at = 0;
     // Floating boxes that had no room in their line go below it.
     let mut later: Vec<BoxId> = Vec::new();
-    'lines: while at < length {
+    'lines: while text.may_go_on(at, length) {
         for id in later.drain(..) {
             flow.add_float(cx, id, inner).await;
         }
@@ -475,7 +469,7 @@ pub(crate) async fn add<'a>(
             cx.charge(line.next.saturating_sub(at));
             cx.charge(line.boxes.len().saturating_mul(16));
             cx.go_on().await;
-            let line = text.with_edges(line, at);
+            let line = text.with_edges(line);
             let indent = if at == 0 { text.indent } else { Length::ZERO };
             if let Some(next) = gap.next
                 && line.width + indent > gap.width()
@@ -514,7 +508,7 @@ pub(crate) async fn add<'a>(
             break line;
         };
         let top = y - flow.base();
-        text.put(cx, &line, at, top, inner, flow);
+        text.put(cx, &line, top, inner, flow);
         flow.end = top + line.height;
         text.leave_waiting(cx, lines, &line, at, top, inner, flow);
         if line.next <= at {
@@ -540,22 +534,21 @@ async fn add_apart(cx: &Cx<'_>, id: BoxId, source: &LayoutBox, inner: &Inner, fl
 }
 
 impl Text<'_> {
-    /// Whether something at a byte of the text is in the line that begins at another.
-    fn is_in(&self, byte: usize, line: &Line, at: usize) -> bool {
-        byte <= at || byte < line.next || line.next >= self.length
+    /// Whether there can be a line at a byte of the text. An inline box with an edge, but
+    /// nothing in it, has one also where there is no text.
+    fn may_go_on(&self, at: usize, length: usize) -> bool {
+        at < length || at == length && (length == 0 || self.ends_with_break)
     }
 
     /// Makes room in a line for its inline boxes, which count also without text of their
     /// own, and for the boxes at its top and bottom.
-    fn with_edges(&self, mut line: Line, at: usize) -> Line {
+    fn with_edges(&self, mut line: Line) -> Line {
         let (mut above, mut below) = (line.baseline, line.height - line.baseline);
         let inline = line
             .boxes
             .iter()
             .filter_map(|(place, ..)| self.boxes.get(*place));
-        let empty = self.empty.iter();
-        let empty = empty.take_while(|part| self.is_in(part.range_start, &line, at));
-        for part in inline.chain(empty) {
+        for part in inline {
             let Metrics {
                 ascent, descent, ..
             } = part.metrics;
@@ -629,16 +622,8 @@ impl Text<'_> {
         }
     }
 
-    /// Puts a line, which begins at a byte of the text, `top` below that of the box.
-    fn put(
-        &mut self,
-        cx: &Cx<'_>,
-        line: &Line,
-        at: usize,
-        top: Length,
-        inner: &Inner,
-        flow: &mut Flow,
-    ) {
+    /// Puts a line `top` below that of the box.
+    fn put(&mut self, cx: &Cx<'_>, line: &Line, top: Length, inner: &Inner, flow: &mut Flow) {
         let baseline = top + line.baseline;
         let first = flow.baselines.map_or(baseline, |(first, _)| first);
         flow.baselines = Some((first, baseline));
@@ -668,25 +653,6 @@ impl Text<'_> {
             let (above, fragment) = part.fragment(right - left);
             let y = baseline - part.raise - above;
             put(left, y, Sides::default(), Arc::new(fragment));
-        }
-        while let Some(part) = self.empty.front()
-            && self.is_in(part.range_start, line, at)
-            && !cx.is_over()
-        {
-            // Fonts takes no empty boxes yet, so its margins, borders and padding take no
-            // room across.
-            let (above, fragment) = part.fragment(Length::ZERO);
-            let y = baseline - part.raise - above;
-            cx.charge(line.next.saturating_sub(at));
-            cx.charge(line.boxes.len());
-            let before = self.width_before(line, at, part.range_start, part.opened);
-            self.empty.pop_front();
-            let x = if inner.is_rtl() {
-                line.x + line.width - before
-            } else {
-                line.x + before
-            };
-            put(x, y, Sides::default(), Arc::new(fragment));
         }
         for run in &line.runs {
             let Some(piece) = self.pieces.get(run.piece) else {
@@ -790,9 +756,8 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
     let mut floats = floats.into_iter();
     let (mut at, length) = (0, lines.text.len());
     if let Some(text) = &mut text {
-        while at < length
+        while text.may_go_on(at, length)
             && let Some(line) = text.prepared.line(at, Length::ZERO, Length::MAX)
-            && line.next > at
         {
             cx.charge(64);
             cx.go_on().await;
@@ -804,6 +769,9 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
             let beside = beside_each_other(floats.by_ref().take(count), direction);
             let indent = if at == 0 { text.indent } else { Length::ZERO };
             all.most = all.most.max(line.width + indent + beside);
+            if line.next <= at {
+                break;
+            }
             at = line.next;
         }
     }

@@ -8,7 +8,7 @@ use otf_browser_layout::text::{
 };
 use otf_browser_style::Computed;
 use otf_browser_style::values::{
-    self, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode,
+    self, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode, WhiteSpaceCollapse,
 };
 use otf_fonts_core::{Font, Tag, Variations};
 use otf_fonts_layout as set;
@@ -48,10 +48,42 @@ impl Fonts {
             FontKerning::None => NO_KERNING,
             _ => &[],
         };
+        let text = &style.text;
+        let (word_break, breaks_words) = match text.word_break {
+            values::WordBreak::Normal => (set::WordBreak::Normal, false),
+            values::WordBreak::BreakAll => (set::WordBreak::BreakAll, false),
+            values::WordBreak::KeepAll => (set::WordBreak::KeepAll, false),
+            values::WordBreak::BreakWord => (set::WordBreak::Normal, true),
+        };
+        let overflow_wrap = match text.overflow_wrap {
+            _ if breaks_words => set::OverflowWrap::Anywhere,
+            values::OverflowWrap::Normal => set::OverflowWrap::Normal,
+            values::OverflowWrap::BreakWord => set::OverflowWrap::BreakWord,
+            values::OverflowWrap::Anywhere => set::OverflowWrap::Anywhere,
+        };
         set::Style::new(&self.stack, size)
             .line_height(line_height(style))
             .letter_spacing(narrow(spacing))
+            .word_spacing(narrow(style.text.word_spacing.resolve(f64::from(size))))
+            .white_space(white_space(style))
+            .word_break(word_break)
+            .overflow_wrap(overflow_wrap)
             .features(features)
+    }
+}
+
+fn white_space(style: &Computed) -> set::WhiteSpace {
+    let wraps = style.text.wrap == TextWrapMode::Wrap;
+    match style.text.white_space {
+        WhiteSpaceCollapse::Collapse | WhiteSpaceCollapse::PreserveBreaks if wraps => {
+            set::WhiteSpace::Normal
+        }
+        WhiteSpaceCollapse::Collapse | WhiteSpaceCollapse::PreserveBreaks => {
+            set::WhiteSpace::NoWrap
+        }
+        WhiteSpaceCollapse::Preserve if wraps => set::WhiteSpace::PreWrap,
+        WhiteSpaceCollapse::BreakSpaces if wraps => set::WhiteSpace::BreakSpaces,
+        WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces => set::WhiteSpace::Pre,
     }
 }
 
@@ -119,8 +151,13 @@ impl TextMeasure for Fonts {
         };
         let boxes: Vec<set::InlineBox> = (paragraph.boxes.iter())
             .map(|inline| {
-                set::InlineBox::new(inline.range.clone())
+                let new = set::InlineBox::new(inline.range.clone())
                     .edges(edge(inline.start), edge(inline.end))
+                    .white_space(white_space(inline.style));
+                match inline.inside {
+                    Some(index) if inline.range.is_empty() => new.inside(index),
+                    _ => new,
+                }
             })
             .collect();
 
@@ -139,26 +176,12 @@ impl TextMeasure for Fonts {
             TextAlign::Center => set::Align::Center,
             TextAlign::Justify => set::Align::Justify,
         };
-        let (word_break, breaks_words) = match text.word_break {
-            values::WordBreak::Normal => (set::WordBreak::Normal, false),
-            values::WordBreak::BreakAll => (set::WordBreak::BreakAll, false),
-            values::WordBreak::KeepAll => (set::WordBreak::KeepAll, false),
-            values::WordBreak::BreakWord => (set::WordBreak::Normal, true),
-        };
-        let overflow_wrap = match text.overflow_wrap {
-            _ if breaks_words => set::OverflowWrap::Anywhere,
-            values::OverflowWrap::Normal => set::OverflowWrap::Normal,
-            values::OverflowWrap::BreakWord => set::OverflowWrap::BreakWord,
-            values::OverflowWrap::Anywhere => set::OverflowWrap::Anywhere,
-        };
         let mut options = set::LayoutOptions::new(size)
             .line_height(line_height(block))
             .align(align)
             .indent(px(paragraph.indent))
-            .word_break(word_break)
-            .overflow_wrap(overflow_wrap)
             .shape(shape);
-        options.wrap = text.wrap == TextWrapMode::Wrap;
+        options.white_space = white_space(block);
         if let TabSize::Spaces(spaces) = text.tab_size {
             options.tab_size = narrow(spaces);
         }

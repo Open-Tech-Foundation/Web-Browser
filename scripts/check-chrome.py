@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CASES = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
+CASES = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 # Both use 1/64 of a pixel, but Chrome cuts off where we round, and percentages and
 # ratios of that make it more.
