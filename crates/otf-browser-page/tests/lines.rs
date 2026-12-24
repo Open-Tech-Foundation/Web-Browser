@@ -291,3 +291,16 @@ fn a_page_with_much_text_stops() {
     let words = format!("{STYLE}<p id=p>{}", "words ".repeat(20_000));
     assert!(lay_out(&words, 2_000_000).is_ok());
 }
+
+#[test]
+fn a_font_is_found_by_its_name() {
+    let height = |family: &str| {
+        let html = format!("<div id=d style='line-height:normal;font-family:{family}'>x");
+        let laid = Laid::new(&html);
+        laid.show("d")
+    };
+    let first = height("sans-serif");
+    assert_ne!(height("Sums"), first);
+    assert_eq!(height("sums"), height("Unknown, Sums, sans-serif"));
+    assert_eq!(height("None"), first);
+}

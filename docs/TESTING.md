@@ -30,6 +30,11 @@ How the browser is checked. Which checks gate which milestone is in
 - Any number in a document comes from a committed script. The exception is
   RESEARCH §3, until M1 replaces it.
 
+- Layout runs the Web Platform Tests that state positions in the page. Those that we
+  know to fail are in `scripts/layout-failures.txt`, each under a reason: something not
+  built, or a bug. A new failure fails the run, and so does a listed test that passes, so
+  the list can only be made shorter or be explained.
+
 ## Tasks
 
 Every check is a [tsr](https://tsr.opentechf.org) task, and CI runs the same ones.

@@ -28,9 +28,16 @@ pub fn window() -> Size {
     }
 }
 
-/// The fonts that come with the browser.
+/// The fonts that come with the browser, the one for mathematics also as `Sums`.
 pub fn fonts() -> &'static Fonts {
-    static FONTS: LazyLock<Fonts> = LazyLock::new(Fonts::bundled);
+    static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
+        let mut fonts = Fonts::bundled();
+        let mut files = otf_fonts_bundled::FONTS.iter();
+        let math = files.find(|font| font.family == "Noto Sans Math");
+        assert!(fonts.add("Sums", math.expect("a font").data));
+        assert!(!fonts.add("None", b"not a font"));
+        fonts
+    });
     &FONTS
 }
 

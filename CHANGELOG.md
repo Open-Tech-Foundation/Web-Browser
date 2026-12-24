@@ -33,6 +33,8 @@
   where wrapping and spacing differ inside a line, so far with the one font that
   comes with the browser. After a change only what it affects is laid out again. Nothing
   is drawn yet.
+- `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
+  area, with a list of the known failures and why they fail.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes and
   alignment, with their shorthands, logical properties, `calc()` with percentages, and
