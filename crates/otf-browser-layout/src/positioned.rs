@@ -16,6 +16,16 @@ use crate::engine::{self, Cx, Room};
 use crate::sizes::{self, Edges, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
+/// A part of a box, margins included, by which it is put somewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Anchor {
+    /// The left or top edge.
+    Start,
+    Center,
+    /// The right or bottom edge.
+    End,
+}
+
 /// An absolutely positioned box that has no place yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Waiting {
@@ -23,8 +33,8 @@ pub(crate) struct Waiting {
     /// Where it would be if it had no `position`, from the corner of the box that it
     /// waits in.
     pub at: Point,
-    /// Whether that is its right edge.
-    pub is_rtl: bool,
+    /// Which part of it is there, across and down.
+    pub part: (Anchor, Anchor),
     /// Whether it refers to the window.
     is_fixed: bool,
     /// The inline box that it refers to, if it is one.
@@ -32,12 +42,12 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    pub fn new(id: BoxId, child: &LayoutBox, at: Point, is_rtl: bool) -> Self {
+    pub fn new(id: BoxId, child: &LayoutBox, at: Point, part: (Anchor, Anchor)) -> Self {
         let is_fixed = child.style.boxes.position == Position::Fixed;
         Self {
             id,
             at,
-            is_rtl,
+            part,
             is_fixed,
             inline: child.inside.filter(|_| !is_fixed),
         }
@@ -174,9 +184,56 @@ struct Around {
     is_rtl: bool,
 }
 
+/// Lays out the boxes that waited for a box, and tells how far what is in it reaches.
+/// `follows` are the edges of its lines, and `end` is where what is in it ends, from its
+/// corner. Gives those that wait for another box still.
+pub(crate) async fn complete(
+    cx: &Cx<'_>,
+    source: &LayoutBox,
+    (edges, inner): (&Edges, &Inner),
+    fragment: &mut Fragment,
+    waiting: Vec<Waiting>,
+    (mut follows, end): (Sides, Length),
+) -> Vec<Waiting> {
+    cx.charge(waiting.len());
+    cx.go_on().await;
+    let waiting = settle(cx, source, fragment, waiting).await;
+    if source.scrolls() {
+        // Margins and the padding at the end can be scrolled to, too. They are where the
+        // boxes would be without `position`.
+        for child in &fragment.children {
+            let Some(of) = cx.boxes.get(child.fragment.source) else {
+                continue;
+            };
+            if !of.is_positioned() && child.fragment.text.is_none() {
+                let left = child.at.x - moved(cx, of, inner).x;
+                let right = left + child.fragment.size.width;
+                follows.right = follows.right.max(right + child.margin.right);
+                follows.left = follows.left.min(left - child.margin.left);
+                let top = child.at.y - moved(cx, of, inner).y;
+                follows.top = follows.top.min(top - child.margin.top);
+            }
+        }
+        let (at_right, at_bottom) = source.begins();
+        follows.bottom = end;
+        if at_bottom {
+            follows.top -= edges.padding.top;
+        } else {
+            follows.bottom += edges.padding.bottom;
+        }
+        if at_right {
+            follows.left -= edges.padding.left;
+        } else {
+            follows.right += edges.padding.right;
+        }
+    }
+    fragment.reach = reach(cx, source, fragment, follows);
+    waiting
+}
+
 /// Lays out the boxes that waited for this one, whose fragment is complete but for them.
 /// Gives those that wait for another one still.
-pub(crate) async fn settle(
+async fn settle(
     cx: &Cx<'_>,
     source: &LayoutBox,
     fragment: &mut Fragment,
@@ -299,6 +356,8 @@ fn inlines(cx: &Cx<'_>, fragment: &Fragment) -> HashMap<BoxId, Around> {
 struct Line {
     start: Option<Length>,
     end: Option<Length>,
+    /// Where its middle is instead.
+    middle: Option<Length>,
     /// The size of what it refers to.
     all: Length,
 }
@@ -312,6 +371,7 @@ impl Line {
         Self {
             start: read(start),
             end: read(end),
+            middle: None,
             all,
         }
     }
@@ -320,8 +380,23 @@ impl Line {
         self.start.is_none() || self.end.is_none()
     }
 
+    /// If there are no insets, takes those that keep a part of the box at some place.
+    fn stay(&mut self, at: Length, part: Anchor) {
+        if self.start.is_none() && self.end.is_none() {
+            match part {
+                Anchor::Start => self.start = Some(at),
+                Anchor::Center => self.middle = Some(at),
+                Anchor::End => self.end = Some(self.all - at),
+            }
+        }
+    }
+
     /// The room between them.
     fn room(&self) -> Length {
+        if let Some(middle) = self.middle {
+            let half = middle.min(self.all - middle);
+            return half + half;
+        }
         self.all - self.start.unwrap_or_default() - self.end.unwrap_or_default()
     }
 }
@@ -339,17 +414,9 @@ async fn lay_out(
     let mut across = Line::new(&boxes.left, &boxes.right, width);
     let mut down = Line::new(&boxes.top, &boxes.bottom, height);
     // Without any insets it stays where it would have been.
-    if across.start.is_none() && across.end.is_none() {
-        let x = waiting.at.x - around.at.x;
-        if waiting.is_rtl {
-            across.end = Some(width - x);
-        } else {
-            across.start = Some(x);
-        }
-    }
-    if down.start.is_none() && down.end.is_none() {
-        down.start = Some(waiting.at.y - around.at.y);
-    }
+    let (part_across, part_down) = waiting.part;
+    across.stay(waiting.at.x - around.at.x, part_across);
+    down.stay(waiting.at.y - around.at.y, part_down);
 
     let edges = Edges::new(child, width);
     let mut room = Room {
@@ -407,6 +474,9 @@ async fn lay_out(
     }
     let place = |line: &Line, before: Length, after: Length, size: Length| match line.start {
         Some(start) => start + before,
+        None if line.middle.is_some() => {
+            line.middle.unwrap_or_default() - (before + size + after).half() + before
+        }
         None => line.all - line.end.unwrap_or_default() - after - size,
     };
     let at = Point {
@@ -432,7 +502,7 @@ async fn lay_out(
 
 /// How far what is in a fragment sticks out of its padding on each side. `follows` are the
 /// edges of what follows each other in it, from its corner.
-pub(crate) fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -> Sides {
+fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -> Sides {
     let (border, size) = (fragment.border, fragment.size);
     let inner_right = size.width - border.right;
     let inner_bottom = size.height - border.bottom;

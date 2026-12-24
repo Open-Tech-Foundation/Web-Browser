@@ -7,8 +7,8 @@ SHOW says how many different ones to show (5). Those are first made smaller for 
 as long as they still differ.
 
 Needs Chrome or Chromium, or CHROME set to one, so CI does not run it. Every case is a
-few boxes inside each other in a window of its own size, half of them with text. The
-same seed gives the same cases. Chrome only opens a file written here, with an empty
+few boxes inside each other in a window of its own size. A third of them have text, and
+a third have flexboxes. The same seed gives the same cases. Chrome only opens a file written here, with an empty
 profile and no network, and has the font that comes with our browser.
 """
 import base64
@@ -68,6 +68,24 @@ WEIGHTS = [8 if name.startswith("margin") else 4 if "height" in name or "width" 
            for name in PROPERTIES]
 
 
+FLEXBOX = {
+    "flex-direction": ["row", "row-reverse", "column", "column", "column-reverse"],
+    "flex-wrap": ["wrap", "wrap", "wrap-reverse"],
+    "justify-content": ["center", "end", "flex-end", "left", "right", "space-between",
+                        "space-around", "space-evenly", "safe center"],
+    "align-items": ["center", "end", "flex-end", "start", "flex-start", "baseline",
+                    "last baseline", "self-end", "safe end"],
+    "align-content": ["center", "end", "flex-start", "space-between", "space-around",
+                      "space-evenly", "stretch"],
+    "row-gap": ["5px", "10%"], "column-gap": ["7px", "5%"],
+}
+FLEX_ITEM = {
+    "flex-grow": ["1", "1", "2", "0.3"], "flex-shrink": ["0", "0", "3", "0.5"],
+    "flex-basis": ["0", "50px", "200px", "30%", "content", "auto", "min-content"],
+    "align-self": ["center", "end", "flex-start", "stretch", "baseline", "self-start"],
+    "order": ["1", "-1"],
+}
+
 WORDS = ("a I to of the and word there letters something, beside- floating "
          "incomprehensibilities AV. (we) 1,000").split()
 INLINE = {
@@ -121,13 +139,20 @@ def line(rng, ids, depth=0):
     return "".join(out)
 
 
-def boxes(rng, ids, depth, has_text):
+def boxes(rng, ids, depth, kind, is_item=False):
     out = []
     for _ in range(rng.choice([1, 1, 2, 3]) if depth else 3):
         name = f"b{next(ids)}"
         chosen = set(rng.choices(list(PROPERTIES), WEIGHTS, k=rng.randrange(5)))
-        style = ";".join(f"{p}:{rng.choice(PROPERTIES[p])}" for p in sorted(chosen))
-        if has_text and rng.random() < 0.5:
+        styles = [f"{p}:{rng.choice(PROPERTIES[p])}" for p in sorted(chosen)]
+        if is_item:
+            styles += some(rng, FLEX_ITEM, 4)
+        is_flexbox = kind == "flexboxes" and rng.random() < 0.5
+        if is_flexbox:
+            styles = [s for s in styles if not s.startswith("display")]
+            styles += ["display:flex", *some(rng, FLEXBOX, 5)]
+        style = ";".join(styles)
+        if kind == "text" and rng.random() < 0.5:
             style = ";".join([*filter(None, [style]), *some(rng, IN_BLOCK, 3)])
             out.append(f'<div id={name} style="{style}">{line(rng, ids)}</div>')
             continue
@@ -135,7 +160,8 @@ def boxes(rng, ids, depth, has_text):
             size = f"width={rng.choice([10, 60, 200])} height={rng.choice([10, 50])}"
             out.append(f'<canvas id={name} {size} style="display:block;{style}"></canvas>')
             continue
-        inside = boxes(rng, ids, depth + 1, has_text) if depth < 4 and rng.random() < 0.6 else ""
+        goes_on = depth < 4 and rng.random() < (0.9 if is_flexbox else 0.6)
+        inside = boxes(rng, ids, depth + 1, kind, is_flexbox) if goes_on else ""
         out.append(f'<div id={name} style="{style}">{inside}</div>')
     return "".join(out)
 
@@ -145,14 +171,19 @@ def make(rng):
     if rng.random() < 0.3:
         body += ";height:100%"
     page = rng.choice(["", "", "height:100%", "direction:rtl"])
-    has_text = rng.random() < 0.5
-    if has_text:
+    kind = rng.choice(KINDS)
+    if kind == "text":
         page = f"{page + ';' if page else ''}{TEXT}"
     return (f'<!DOCTYPE html><html style="{page}"><body id=body style="{body}">'
-            f"{boxes(rng, iter(range(1000)), 0, has_text)}</body></html>")
+            f"{boxes(rng, iter(range(1000)), 0, kind)}</body></html>")
 
 
 TEXT = "font:17px/24px noto"
+KINDS = ["blocks", "text", "flexboxes"]
+
+
+def kind_of(page):
+    return "text" if TEXT in page else "flexboxes" if "display:flex" in page else "blocks"
 
 
 def font():
@@ -213,6 +244,12 @@ document.body.append(pre);
 
 
 def chrome(program, pages):
+    """Where Chrome puts everything. It does not take too many pages at once."""
+    return [place for at in range(0, len(pages), 400)
+            for place in some_in_chrome(program, pages[at:at + 400])]
+
+
+def some_in_chrome(program, pages):
     data = base64.b64encode(FONT.read_bytes()).decode()
     frames = "".join(
         f'<iframe style="width:800px;height:600px;border:0" srcdoc="{html.escape(p)}"></iframe>'
@@ -299,9 +336,7 @@ def main():
     rng = random.Random(SEED)
     pages = [make(rng) for _ in range(CASES)]
     mine = ours(pages)
-    theirs = []
-    for at in range(0, CASES, 500):
-        theirs += chrome(program, pages[at:at + 500])
+    theirs = chrome(program, pages)
     if not len(mine) == len(theirs) == CASES:
         sys.exit("some cases have no answer")
     bad = [case for case in zip(pages, mine, theirs) if differs(*case)]
@@ -312,10 +347,10 @@ def main():
         for name in sorted(a.keys() | b.keys()):
             if name not in a or name not in b or differs(page, {name: a[name]}, {name: b[name]}):
                 print(f"    {name}: ours {a.get(name)}, Chrome {b.get(name)}")
-    for what, is_text in [("without", False), ("with", True)]:
-        count = sum((TEXT in page) == is_text for page in pages)
-        same = count - sum((TEXT in page) == is_text for page, *_ in bad)
-        print(f"{same} of {count} pages {what} text are as in Chrome")
+    for kind in KINDS:
+        count = sum(kind_of(page) == kind for page in pages)
+        same = count - sum(kind_of(page) == kind for page, *_ in bad)
+        print(f"{same} of {count} pages with {kind} are as in Chrome")
     sys.exit(bool(bad))
 
 

@@ -2,8 +2,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use otf_browser_dom::{Document, NodeId};
-use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, TextDirection};
+use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, Size, TextDirection};
 use otf_browser_style::{Computed, Style};
+
+use crate::flex;
 
 /// What boxes are made from.
 #[derive(Clone, Copy)]
@@ -61,6 +63,8 @@ pub struct LayoutBox {
     pub(crate) inside: Option<BoxId>,
     /// Whether its `overflow` is that of the window, and not its own.
     pub(crate) scrolls_window: bool,
+    /// Whether it is an item of a flexbox or grid. Then it does not float.
+    pub(crate) is_item: bool,
     /// The last time of building when it was made or used.
     pub(crate) built: u64,
 }
@@ -161,13 +165,37 @@ impl BoxTree {
 impl LayoutBox {
     /// Whether it does not stand where the boxes before it end.
     pub(crate) fn is_apart(&self) -> bool {
-        is_apart(&self.style)
+        self.is_positioned() || self.style.boxes.float != Float::None && !self.is_item
     }
 
     /// Whether it is absolutely positioned.
     pub(crate) fn is_positioned(&self) -> bool {
         let position = self.style.boxes.position;
         matches!(position, Position::Absolute | Position::Fixed)
+    }
+
+    /// Whether what is in it is laid out as a flexbox.
+    pub(crate) fn is_flexbox(&self) -> bool {
+        let inside = match self.style.boxes.display {
+            Display::Box { inside, .. } => Some(inside),
+            _ => None,
+        };
+        inside == Some(Inside::Flex) && matches!(self.content, Content::Blocks(_))
+    }
+
+    /// Whether its answers can depend on the height of what is around it.
+    pub(crate) fn uses_height_around(&self) -> bool {
+        let boxes = &self.style.boxes;
+        let is_open = |size: &Size| match size {
+            Size::Length(length) => length.has_percent(),
+            Size::Stretch => true,
+            _ => false,
+        };
+        // Blocks that are only there for lines hand it on.
+        self.node.is_none()
+            || is_open(&boxes.height)
+            || is_open(&boxes.min_height)
+            || is_open(&boxes.max_height)
     }
 
     /// Whether text in it runs from right to left.
@@ -181,6 +209,17 @@ impl LayoutBox {
         let boxes = &self.style.boxes;
         // If one direction does, the other does too.
         !self.scrolls_window && !matches!(boxes.overflow_x, Overflow::Visible | Overflow::Clip)
+    }
+
+    /// Whether what is in it begins on the right, and at the bottom. What sticks out there
+    /// cannot be scrolled to, but what sticks out on the other side can.
+    #[must_use]
+    pub fn begins(&self) -> (bool, bool) {
+        if self.is_flexbox() {
+            flex::begins(self)
+        } else {
+            (self.is_rtl(), false)
+        }
     }
 
     /// Whether what sticks out of it is seen: to the sides, and above and below.
@@ -205,10 +244,6 @@ impl LayoutBox {
             || !is_flow
             || self.scrolls()
             || self.is_apart()
+            || self.is_item
     }
-}
-
-pub(crate) fn is_apart(style: &Computed) -> bool {
-    style.boxes.float != Float::None
-        || matches!(style.boxes.position, Position::Absolute | Position::Fixed)
 }

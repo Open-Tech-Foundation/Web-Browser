@@ -9,7 +9,7 @@
 //! again. The design is in `docs/ARCHITECTURE.md` §8.
 //!
 //! So far there are blocks, lines of text, images, and boxes that float or have a
-//! `position`. Flexboxes, grids and tables are laid out as blocks.
+//! `position`, and flexboxes. Grids and tables are laid out as blocks.
 //! Shaping and measuring text is left to a [`TextMeasure`](text::TextMeasure).
 //!
 //! It knows no names of elements and no colours, and does no I/O.
@@ -20,6 +20,7 @@ mod block;
 mod boxes;
 mod build;
 mod engine;
+mod flex;
 mod floats;
 mod fragment;
 mod length;

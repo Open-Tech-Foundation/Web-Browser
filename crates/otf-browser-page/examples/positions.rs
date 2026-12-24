@@ -14,7 +14,6 @@ use std::io::{BufWriter, Write, stdin, stdout};
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_layout::{Fragment, Layout, Length, Natural, Size, Source, Special};
 use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
-use otf_browser_style::values::TextDirection;
 use otf_browser_style::{PageState, Rules, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -103,10 +102,11 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
                 reach,
                 ..
             } = fragment;
-            let is_rtl = source.style.direction.direction == TextDirection::Rtl;
-            let across = if is_rtl { reach.left } else { reach.right };
+            let (at_right, at_bottom) = source.begins();
+            let across = if at_right { reach.left } else { reach.right };
+            let down = if at_bottom { reach.top } else { reach.bottom };
             let width = size.width - border.across() + across;
-            let height = size.height - border.down() + reach.bottom;
+            let height = size.height - border.down() + down;
             let inside = [0.0, 0.0, width.to_px(), height.to_px()];
             found.insert(format!("{id}-inside"), inside);
         }

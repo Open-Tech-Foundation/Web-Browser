@@ -139,24 +139,14 @@ pub(crate) async fn width(
     }
     let boxes = &source.style.boxes;
     let fill = room.width.max(edges.across());
-    let read = |size: &values::Size, inside: Widths| -> Option<Length> {
-        let content = with_ratio(inside, boxes, room, edges);
-        let fit = |room: Length| content.most.min(room.max(content.least));
-        Some(match size {
-            values::Size::Auto | values::Size::None | values::Size::Content => return None,
-            values::Size::MinContent => content.least,
-            values::Size::MaxContent => content.most,
-            values::Size::FitContent => fit(fill),
-            values::Size::Stretch => fill,
-            values::Size::FitContentIn(length) => {
-                let length = Length::of(length, room.around_width);
-                fit(outer(length, boxes.sizing, edges.across()))
-            }
-            values::Size::Length(length) => {
-                let length = Length::of(length, room.around_width);
-                outer(length, boxes.sizing, edges.across())
-            }
-        })
+    let read = |size: &values::Size, inside: Widths| {
+        width_of(
+            size,
+            with_ratio(inside, boxes, room, edges),
+            boxes,
+            room,
+            edges,
+        )
     };
 
     // A box with a ratio and a height gets its width from them, and is by itself no
@@ -204,9 +194,59 @@ pub(crate) async fn width(
     width.within(least, most).max(edges.across())
 }
 
+/// The width with borders that a value comes to, if it is not automatic. `content` is what
+/// the content alone gives, with borders.
+pub(crate) fn width_of(
+    size: &values::Size,
+    content: Widths,
+    boxes: &BoxStyle,
+    room: &Room,
+    edges: &Edges,
+) -> Option<Length> {
+    let fill = room.width.max(edges.across());
+    let fit = |room: Length| content.most.min(room.max(content.least));
+    Some(match size {
+        values::Size::Auto | values::Size::None | values::Size::Content => return None,
+        values::Size::MinContent => content.least,
+        values::Size::MaxContent => content.most,
+        values::Size::FitContent => fit(fill),
+        values::Size::Stretch => fill,
+        values::Size::FitContentIn(length) => {
+            let length = Length::of(length, room.around_width);
+            fit(outer(length, boxes.sizing, edges.across()))
+        }
+        values::Size::Length(length) => {
+            let length = Length::of(length, room.around_width);
+            outer(length, boxes.sizing, edges.across())
+        }
+    })
+}
+
+/// The width with borders of a box that fills some room, within its own limits.
+pub(crate) async fn filling(
+    cx: &Cx<'_>,
+    id: BoxId,
+    source: &LayoutBox,
+    room: &Room,
+    edges: &Edges,
+) -> Length {
+    let boxes = &source.style.boxes;
+    let content = match source.content {
+        Content::Replaced(natural) => replaced::widths(source, natural, edges),
+        _ if depends_on_content(&boxes.min_width) || depends_on_content(&boxes.max_width) => {
+            with_ratio(widths(cx, id).await, boxes, room, edges)
+        }
+        _ => Widths::default(),
+    };
+    let limit = |size| width_of(size, content, boxes, room, edges);
+    let least = limit(&boxes.min_width).unwrap_or(Length::ZERO);
+    let most = limit(&boxes.max_width).unwrap_or(Length::MAX);
+    (room.width.within(least, most)).max(edges.across())
+}
+
 /// The limits of an automatic width that follow from those of the height, if there is a
 /// ratio.
-fn limits_from_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> (Length, Length) {
+pub(crate) fn limits_from_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> (Length, Length) {
     let limit = |size| {
         let height = height_of(size, boxes, room, edges)?;
         Some(Ratio::new(boxes)?.width(height, edges))
@@ -218,7 +258,7 @@ fn limits_from_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> (Length, 
 }
 
 /// How wide a box is with borders if only what is in it counts, and its ratio.
-fn with_ratio(inside: Widths, boxes: &BoxStyle, room: &Room, edges: &Edges) -> Widths {
+pub(crate) fn with_ratio(inside: Widths, boxes: &BoxStyle, room: &Room, edges: &Edges) -> Widths {
     if let Some(ratio) = Ratio::new(boxes)
         && let Some(height) = definite_height(boxes, room, edges)
     {
@@ -236,11 +276,11 @@ fn with_ratio(inside: Widths, boxes: &BoxStyle, room: &Room, edges: &Edges) -> W
 }
 
 /// Whether the content can be reached by scrolling, so that the box needs not fit it.
-fn scrolls(boxes: &BoxStyle) -> bool {
+pub(crate) fn scrolls(boxes: &BoxStyle) -> bool {
     !matches!(boxes.overflow_x, Overflow::Visible | Overflow::Clip)
 }
 
-fn depends_on_content(size: &values::Size) -> bool {
+pub(crate) fn depends_on_content(size: &values::Size) -> bool {
     matches!(
         size,
         values::Size::MinContent
@@ -275,9 +315,12 @@ pub(crate) fn height_of(
 }
 
 /// The height with borders that the style alone gives, within its limits.
-fn definite_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> Option<Length> {
+pub(crate) fn definite_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> Option<Length> {
     if room.decided_height.is_some() {
         return room.decided_height;
+    }
+    if room.ignores_height {
+        return None;
     }
     let height = height_of(&boxes.height, boxes, room, edges)?;
     let least = height_of(&boxes.min_height, boxes, room, edges).unwrap_or(Length::ZERO);
@@ -297,9 +340,14 @@ pub(crate) fn stretched(
     if has_width && Ratio::new(boxes).is_some() {
         return None;
     }
+    Some(filling_down(boxes, room, edges, fill))
+}
+
+/// The height with borders of a box that fills some room, within its own limits.
+pub(crate) fn filling_down(boxes: &BoxStyle, room: &Room, edges: &Edges, fill: Length) -> Length {
     let least = height_of(&boxes.min_height, boxes, room, edges).unwrap_or(Length::ZERO);
     let most = height_of(&boxes.max_height, boxes, room, edges).unwrap_or(Length::MAX);
-    Some(fill.within(least, most).max(edges.down()))
+    fill.within(least, most).max(edges.down())
 }
 
 /// What is known of the height of a box before what is in it is laid out.
@@ -334,6 +382,12 @@ impl Height {
             let from_width = ratio.height(width, edges);
             height.definite = Some(from_width.within(height.least, height.most));
             height.grows = matches!(boxes.min_height, values::Size::Auto) && !scrolls(boxes);
+        }
+        if room.ignores_height {
+            height.definite = Ratio::new(boxes).map(|ratio| ratio.height(width, edges));
+            height.grows = false;
+            (height.least, height.most) = (Length::ZERO, Length::MAX);
+            (height.least_is_content, height.most_is_content) = (false, false);
         }
         height
     }
@@ -393,7 +447,7 @@ pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId) -> Widths {
         }
         let Widths { least, most } = widths_outside(cx, block, child).await;
         all.least = all.least.max(least.or_zero());
-        match Side::new(boxes.float, direction) {
+        match Side::new(boxes.float, direction).filter(|_| child.is_apart()) {
             Some(Side::Left) => left += most.or_zero(),
             Some(Side::Right) => right += most.or_zero(),
             None => {

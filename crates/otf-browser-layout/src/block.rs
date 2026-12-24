@@ -14,7 +14,7 @@ use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
 use crate::floats::{FloatBox, Floats, Gap, Side, cleared};
 use crate::lines;
-use crate::positioned::{self, Waiting};
+use crate::positioned::{self, Anchor, Waiting};
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
@@ -36,6 +36,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         // The parts of a page that the layout itself needed do not count.
         height: match source.node {
             None if !source.is_page => room.around_height,
+            _ if room.is_open => None,
             _ => height
                 .definite
                 .map(|height| (height - edges.down()).or_zero()),
@@ -132,32 +133,15 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     fragment.padding = edges.padding;
     fragment.baselines = flow.baselines;
     fragment.children = flow.children;
-    cx.charge(flow.waiting.len());
-    cx.go_on().await;
-    let waiting = positioned::settle(cx, source, &mut fragment, flow.waiting).await;
-    let mut follows = flow.follows;
-    if source.scrolls() {
-        // Margins and the padding at the end can be scrolled to, too. They are where the
-        // boxes would be without `position`.
-        for child in &fragment.children {
-            let Some(of) = cx.boxes.get(child.fragment.source) else {
-                continue;
-            };
-            if !of.is_positioned() && child.fragment.text.is_none() {
-                let left = child.at.x - positioned::moved(cx, of, &inner).x;
-                let right = left + child.fragment.size.width;
-                follows.right = follows.right.max(right + child.margin.right);
-                follows.left = follows.left.min(left - child.margin.left);
-            }
-        }
-        follows.bottom = flow.end + edges.padding.bottom;
-        if inner.is_rtl() {
-            follows.left -= edges.padding.left;
-        } else {
-            follows.right += edges.padding.right;
-        }
-    }
-    fragment.reach = positioned::reach(cx, source, &fragment, follows);
+    let waiting = positioned::complete(
+        cx,
+        source,
+        (&edges, &inner),
+        &mut fragment,
+        flow.waiting,
+        (flow.follows, flow.end),
+    )
+    .await;
     let floats = if is_independent {
         Vec::new()
     } else {
@@ -170,6 +154,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         adjoins: flow.adjoins,
         looked_from: flow.looked_from,
         waiting: waiting.into(),
+        content,
         ..Answer::new(fragment, flow.top)
     }
 }
@@ -585,8 +570,13 @@ impl Flow {
             x: inner.left + x + moved.x,
             y: y + moved.y,
         };
-        self.waiting
-            .push(Waiting::new(id, child, at, inner.is_rtl()));
+        let from = if inner.is_rtl() {
+            Anchor::End
+        } else {
+            Anchor::Start
+        };
+        let waiting = Waiting::new(id, child, at, (from, Anchor::Start));
+        self.waiting.push(waiting);
     }
 
     /// Adds a block that floating boxes do not reach into, so it goes beside or below them.

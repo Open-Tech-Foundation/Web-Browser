@@ -410,12 +410,15 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             child.style.boxes.overflow_y,
             Overflow::Visible | Overflow::Clip
         );
-        let baseline = fragment.baselines.filter(|_| !clips);
+        // A flexbox stands on its first line, and does so also if it clips.
+        let is_flexbox = child.is_flexbox();
+        let baseline = fragment.baselines.filter(|_| is_flexbox || !clips);
+        let baseline = baseline.map(|(first, last)| if is_flexbox { first } else { last });
         objects.push(Object {
             margin,
             width: fragment.size.width + margin.across(),
             height,
-            ascent: baseline.map_or(height, |(_, last)| margin.top + last),
+            ascent: baseline.map_or(height, |line| margin.top + line),
             edge: None,
             fragment: Some(fragment),
             waiting,

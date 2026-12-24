@@ -7,7 +7,7 @@ use otf_browser_style::values::{
 };
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
-use crate::boxes::{BoxTree, Content, Item, LayoutBox, Lines, is_apart};
+use crate::boxes::{BoxTree, Content, Item, LayoutBox, Lines};
 use crate::text::OBJECT;
 use crate::{BoxId, LimitReached, Source, Special, white_space};
 
@@ -81,7 +81,7 @@ struct Builder<'a, 's> {
     changed: &'a HashSet<NodeId>,
     now: u64,
     open: Vec<Open>,
-    made: &'a mut Vec<BoxId>,
+    outdated: &'a mut Outdated,
 }
 
 impl BoxTree {
@@ -96,6 +96,7 @@ impl BoxTree {
             is_page: true,
             inside: None,
             scrolls_window: false,
+            is_item: false,
             built: 0,
         };
         let mut tree = Self {
@@ -105,7 +106,7 @@ impl BoxTree {
             scrolls_window: source.scrolls_window,
             root: BoxId(0),
         };
-        tree.build(source, None, &HashSet::new(), 1, &mut Vec::new())?;
+        tree.build(source, None, &HashSet::new(), 1, &mut Outdated::default())?;
         Ok(tree)
     }
 
@@ -117,7 +118,7 @@ impl BoxTree {
         node: Option<NodeId>,
         changed: &HashSet<NodeId>,
         now: u64,
-        made: &mut Vec<BoxId>,
+        outdated: &mut Outdated,
     ) -> Result<(), LimitReached> {
         let id = node.map_or(Some(self.root), |node| self.of(node));
         let Some(found) = id.and_then(|id| Some((id, self.get_mut(id)?))) else {
@@ -132,7 +133,7 @@ impl BoxTree {
             changed,
             now,
             open: vec![Open::new(id)],
-            made,
+            outdated,
         };
         builder.walk(node.unwrap_or(source.document.root()))?;
         builder.finish()?;
@@ -239,9 +240,7 @@ impl BoxTree {
             };
             if !outdated.made.contains(&id) {
                 *now = now.saturating_add(1);
-                let mut made = Vec::new();
-                self.build(source, node, &changed, *now, &mut made)?;
-                outdated.made.extend(made);
+                self.build(source, node, &changed, *now, &mut outdated)?;
                 outdated.boxes.push(id);
             }
         }
@@ -453,9 +452,25 @@ impl Builder<'_, '_> {
         }
         found.built = self.now;
         found.parent = parent;
-        let inside = self.inside();
-        self.tree.get_mut(id)?.inside = inside;
+        let (inside, is_item) = (self.inside(), self.has_items());
+        let found = self.tree.get_mut(id)?;
+        found.inside = inside;
+        if found.is_item != is_item {
+            found.is_item = is_item;
+            // Its answers were for another kind of box.
+            self.outdated.boxes.push(id);
+        }
         Some(id)
+    }
+
+    /// Whether what is in the innermost open box are items.
+    fn has_items(&self) -> bool {
+        (self.open.last()).is_some_and(|open| self.has_items_in(open.id))
+    }
+
+    fn has_items_in(&self, id: BoxId) -> bool {
+        let found = self.tree.get(id);
+        found.is_some_and(|found| found.style.boxes.display.has_items())
     }
 
     /// The innermost inline box with a `position` that is open.
@@ -485,6 +500,7 @@ impl Builder<'_, '_> {
             // A block that is only there for lines can have them from around it, too.
             inside: node.and_then(|_| self.inside()),
             scrolls_window: node.is_some() && node == self.source.scrolls_window,
+            is_item: self.has_items(),
             built: self.now,
         };
         let id = if let Some(id) = self.tree.free.pop() {
@@ -506,7 +522,7 @@ impl Builder<'_, '_> {
         if let Some(node) = node {
             self.tree.by_node.insert(node, id);
         }
-        self.made.push(id);
+        self.outdated.made.insert(id);
         Ok(id)
     }
 
@@ -519,7 +535,13 @@ impl Builder<'_, '_> {
                 ..
             } | Display::Table(_)
         );
-        if is_apart(style) {
+        if self.has_items() {
+            // Text before and after it is not in the same item.
+            self.end_lines()?;
+            if let Some(open) = self.open.last_mut() {
+                open.blocks.push(id);
+            }
+        } else if self.tree.get(id).is_some_and(LayoutBox::is_apart) {
             if let Some(open) = self.open.last_mut() {
                 open.lines.items.push(Item::Apart(id));
             }
@@ -567,7 +589,7 @@ impl Builder<'_, '_> {
             return Ok(());
         };
         let mut lines = std::mem::take(&mut open.lines);
-        let has_lines = self.has_lines(&lines);
+        let has_lines = self.has_lines(&lines) && !(self.has_items_in(open.id) && is_blank(&lines));
         let cut = open.owners.iter().filter(|(_, is_box)| *is_box);
         let cut: Vec<BoxId> = cut.map(|(id, _)| *id).collect();
         for &id in &cut {
@@ -644,6 +666,7 @@ impl Builder<'_, '_> {
             .open
             .last()
             .is_some_and(|open| !open.blocks.is_empty() || !self.has_lines(&open.lines));
+        let has_blocks = has_blocks || self.has_items();
         if has_blocks {
             self.end_lines()?;
         }
@@ -660,4 +683,10 @@ impl Builder<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// Whether there is only white space, which makes no item.
+fn is_blank(lines: &Lines) -> bool {
+    let is_text = |item: &Item| matches!(item, Item::Text { .. });
+    lines.items.iter().all(is_text) && lines.text.chars().all(|c| c.is_ascii_whitespace())
 }

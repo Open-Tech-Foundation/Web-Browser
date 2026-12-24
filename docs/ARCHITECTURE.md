@@ -375,6 +375,10 @@ useful size is wanted, and the floats and margins that reach in.
   have had, until it reaches the box it refers to, which lays it out once its own size is
   known. The window does so for fixed boxes. If it refers to an inline box, the block
   around the lines does it.
+- A flexbox asks an item for its height as if its own style gave none, then with the
+  size it decided. The room says so, and also whether a decided height may be used for
+  percentages. A box that does not look at the height around it is asked without it, so
+  that more questions are the same.
 - An answer says from which height on it looked for floats. It also counts in a room
   with other floats, if those end above that.
 

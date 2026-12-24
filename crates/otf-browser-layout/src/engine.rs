@@ -10,11 +10,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use crate::boxes::{BoxTree, Content};
+use crate::boxes::{BoxTree, Content, LayoutBox};
 use crate::floats::{FloatBox, Floats};
 use crate::positioned::Waiting;
 use crate::text::TextMeasure;
-use crate::{BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, replaced, sizes};
+use crate::{
+    BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, flex, replaced, sizes,
+};
 
 /// How many questions may wait for each other.
 const MAX_DEPTH: usize = 16_384;
@@ -33,6 +35,11 @@ pub(crate) struct Room {
     /// Its size, borders included, if that is already decided.
     pub decided_width: Option<Length>,
     pub decided_height: Option<Length>,
+    /// Whether the decided height is not known to what is in the box, so that percentages
+    /// cannot be of it.
+    pub is_open: bool,
+    /// Whether the height is that of what is in it, whatever its style says.
+    pub ignores_height: bool,
     /// Whether an automatic width is that of what is in it, as far as there is room.
     pub fits: bool,
     /// Whether text around it runs from right to left, so that it begins on the right.
@@ -56,6 +63,7 @@ impl Room {
             (
                 (room.width, room.around_width, room.around_height),
                 (room.decided_width, room.decided_height, room.fits),
+                (room.is_open, room.ignores_height),
                 (room.is_rtl, room.margins, room.place, room.adjoins),
             )
         };
@@ -105,12 +113,15 @@ pub(crate) struct Answer {
     pub looked_from: Option<Length>,
     /// The boxes in it that are laid out by one further out.
     pub waiting: Arc<[Waiting]>,
+    /// How high it would be with borders if only what is in it counted.
+    pub content: Length,
 }
 
 impl Answer {
     /// One that has nothing to do with floating boxes or the margins below.
     pub fn new(fragment: Fragment, top: Option<Length>) -> Self {
         Self {
+            content: fragment.size.height,
             fragment: Arc::new(fragment),
             top,
             margins: Margins::default(),
@@ -333,7 +344,11 @@ impl<'a> Engine<'a> {
 }
 
 /// Lays a box out in a room.
-pub(crate) fn lay_out<'c, 'a>(cx: &'c Cx<'a>, id: BoxId, room: Room) -> LayOut<'c, 'a> {
+pub(crate) fn lay_out<'c, 'a>(cx: &'c Cx<'a>, id: BoxId, mut room: Room) -> LayOut<'c, 'a> {
+    // Questions that only differ in what does not matter have the same answer.
+    if !cx.boxes.get(id).is_some_and(LayoutBox::uses_height_around) {
+        room.around_height = None;
+    }
     LayOut {
         cx,
         id,
@@ -364,8 +379,10 @@ impl Future for LayOut<'_, '_> {
         let kept = cx.kept(id, |kept| {
             let is_same =
                 |(room, answer): &&(Room, Answer)| room.is_same(&self.room, answer.looked_from);
-            let found = kept.answers.iter().find(is_same);
-            found.map(|(_, answer)| answer.clone())
+            let at = kept.answers.iter().position(|kept| is_same(&kept))?;
+            // The one that was not asked for the longest goes first.
+            kept.answers.get_mut(at..)?.rotate_left(1);
+            kept.answers.last().map(|(_, answer)| answer.clone())
         });
         if let Some(answer) = kept.flatten() {
             return Poll::Ready(answer);
@@ -418,6 +435,8 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
     let is_replaced = (cx.boxes.get(id)).is_some_and(|b| matches!(b.content, Content::Replaced(_)));
     let answer = if is_replaced {
         replaced::lay_out(&cx, id, room.clone()).await
+    } else if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
+        flex::lay_out(&cx, id, room.clone()).await
     } else {
         block::lay_out(&cx, id, room.clone()).await
     };
@@ -432,7 +451,11 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
 
 /// Works out what [`widths`] asks.
 async fn work_out_widths(cx: Cx<'_>, id: BoxId) {
-    let widths = sizes::widths_inside(&cx, id).await;
+    let widths = if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
+        flex::widths_inside(&cx, id).await
+    } else {
+        sizes::widths_inside(&cx, id).await
+    };
     cx.kept(id, |kept| kept.widths = Some(widths));
     cx.widths.set(Some(widths));
 }
