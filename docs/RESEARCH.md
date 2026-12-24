@@ -43,7 +43,19 @@ The nearest to us: also a new engine without older code. Worth studying before M
 
 It differs in language, in having a JIT, and in aiming at the whole web.
 
-### 1.4 Sources
+### 1.4 Line heights in Chrome
+
+Measured by `tsr chrome:fonts` in 645 cases: 5 pairs of ascent and descent in 129 sizes.
+
+- Chrome rounds the ascent and the descent of a font to whole pixels, each on its own.
+  `line-height: normal` is the sum of the two. This holds in 644 of the cases. In the other
+  one a value lies exactly between two pixels.
+- If rounding made the descent smaller, Chrome on Linux takes one pixel from the ascent
+  and gives it to the descent. This does not change the height of the line.
+
+CSS asks for none of it, and does not forbid it.
+
+### 1.5 Sources
 
 1. [Chromium: process model and site isolation](https://chromium.googlesource.com/chromium/src/+/main/docs/process_model_and_site_isolation.md)
 2. [Mozilla: Firefox's site isolation](https://hacks.mozilla.org/2021/05/introducing-firefox-new-site-isolation-security-architecture/), [process model](https://firefox-source-docs.mozilla.org/dom/ipc/process_model.html)

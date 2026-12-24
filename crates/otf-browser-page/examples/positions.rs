@@ -1,6 +1,7 @@
 //! Tells where the boxes of pages are, for `scripts/check-chrome.py`.
 //!
-//! Each line of the input is a page in hexadecimal, for a window of 800 by 600 pixels.
+//! Each line of the input is a page in hexadecimal, for a window of 800 by 600 pixels, or
+//! `font`, the name of a font, and its file in hexadecimal, for the pages after it.
 //! Each line of the output has the place and size of each element with an ID, as
 //! `id x y width height`, with `;` between them. If its content can be scrolled, the size
 //! of that follows for `id-inside`.
@@ -18,17 +19,25 @@ use otf_browser_style::{PageState, Rules, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut out = BufWriter::new(stdout().lock());
-    let fonts = Fonts::bundled();
+    let mut fonts = Fonts::bundled();
     for line in stdin().lines() {
         let line = line?;
-        let bytes: Result<Vec<u8>, _> = line
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| u8::from_str_radix(&String::from_utf8_lossy(pair), 16))
-            .collect();
-        writeln!(out, "{}", positions(&String::from_utf8(bytes?)?, &fonts)?)?;
+        if let Some((name, file)) = line.strip_prefix("font ").and_then(|l| l.split_once(' ')) {
+            if !fonts.add(name, &bytes(file)?) {
+                return Err("no font".into());
+            }
+            continue;
+        }
+        let page = String::from_utf8(bytes(&line)?)?;
+        writeln!(out, "{}", positions(&page, &fonts)?)?;
     }
     Ok(out.flush()?)
+}
+
+fn bytes(hex: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let pairs = hex.as_bytes().chunks(2);
+    let bytes = pairs.map(|pair| u8::from_str_radix(&String::from_utf8_lossy(pair), 16));
+    Ok(bytes.collect::<Result<_, _>>()?)
 }
 
 fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {

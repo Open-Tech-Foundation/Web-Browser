@@ -34,9 +34,6 @@ css/css-sizing/stretch/block-height-004.html 1-7
 css/css-sizing/stretch/block-height-005.html 1-4
 css/css-sizing/stretch/block-height-007.html 1,3
 
-[Bug: scrolling to a box with no width or no height]
-css/css-overflow/scrollable-overflow-zero-one-axis.html 1-4
-
 [Bug: the automatic minimum size with `overflow: clip` in one direction]
 css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html 2,4
 css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html 2,4
@@ -191,7 +188,6 @@ css/css-align/baseline-rules/synthesized-baseline-grid-001.html 4-7
 css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html 3-4
 css/css-flexbox/alignment/flex-align-baseline-grid-001.html 1,3,5,7,11
 css/css-flexbox/intrinsic-size/row-compat-001.html 2
-css/css-overflow/scrollable-overflow-zero-one-axis.html 5-6
 css/css-sizing/keyword-sizes-for-intrinsic-contributions-002.html 7-8
 css/css-sizing/stretch/grid-item-height-001.html 1
 

@@ -35,6 +35,7 @@
   is drawn yet.
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
   area, with a list of the known failures and why they fail.
+- Inline boxes at the top and bottom of their line, with `vertical-align`.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes and
   alignment, with their shorthands, logical properties, `calc()` with percentages, and

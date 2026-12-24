@@ -275,7 +275,7 @@ fn a_page_with_much_text_stops() {
     // Each of the floating boxes would have the long line tried again.
     let float = "<b style='float:left;width:1px;height:1px'></b>";
     let html = format!(
-        "{STYLE}<p style='white-space:nowrap;width:9999px'>a{}{}",
+        "{STYLE}<p style='white-space:nowrap;width:999999px'>a{}{}",
         float.repeat(2_000),
         "a ".repeat(50_000)
     );
@@ -303,4 +303,49 @@ fn a_font_is_found_by_its_name() {
     assert_ne!(height("Sums"), first);
     assert_eq!(height("sums"), height("Unknown, Sums, sans-serif"));
     assert_eq!(height("None"), first);
+}
+
+#[test]
+fn inline_boxes_go_to_the_top_and_bottom_of_their_line() {
+    let text = "<div id=d style='width:300px'><i style='height:0'></i>";
+    // The object reaches 20 pixels below the baseline that it shares with the empty box
+    // around it, which itself reaches 6.203125 above.
+    let object = "<i id=o style='height:10px;vertical-align:-20px'></i>";
+    for (edge, place) in [
+        ("top", "o: 80 16.203125 40 10"),
+        ("bottom", "o: 80 50 40 10"),
+    ] {
+        check(
+            &format!(
+                "{text}<i id=h style='height:60px;vertical-align:top'></i>\
+                 <span style='line-height:0;vertical-align:{edge}'>{object}</span>"
+            ),
+            &["d: 0 0 300 60", "h: 40 0 40 60", place],
+        );
+    }
+}
+
+#[test]
+fn a_float_goes_below_a_line_that_has_an_edge() {
+    let float = "<b id=f style='float:left;width:100px;height:5px'></b>";
+    check(
+        &format!("<p id=p><span style='padding-left:30px'></span>{float}a"),
+        &["f: 0 20 100 5"],
+    );
+    check(&format!("<p id=p><span></span>{float}a"), &["f: 0 0 100 5"]);
+}
+
+#[test]
+fn a_float_is_not_above_the_word_that_it_is_in() {
+    // With the float beside it, `b` would have to go to the next line, and `a` with it.
+    let float = "<b id=f style='float:left;width:30px;height:5px'></b>";
+    check(
+        &format!("<p id=p><i></i> <u style='white-space:nowrap'><i id=a></i>{float}<i></i></u>"),
+        &["a: 0 26.203125 40 10", "f: 0 40 30 5"],
+    );
+    // It is beside what comes before a space.
+    check(
+        &format!("<p id=p><i id=a></i> {float}<i></i>"),
+        &["a: 30 6.203125 40 10", "f: 0 0 30 5"],
+    );
 }

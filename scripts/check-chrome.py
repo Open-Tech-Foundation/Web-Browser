@@ -18,6 +18,7 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -25,8 +26,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CASES = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
-SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+CASES, SEED = 2000, 1
 # Both use 1/64 of a pixel, but Chrome cuts off where we round, and percentages and
 # ratios of that make it more.
 CLOSE = 0.3
@@ -186,19 +186,33 @@ def kind_of(page):
     return "text" if TEXT in page else "flexboxes" if "display:flex" in page else "blocks"
 
 
-def font():
-    """The font that comes with our browser, where Cargo has it."""
+def fonts():
+    """The folder of the fonts that come with our browser, where Cargo has them."""
     out = subprocess.run(["cargo", "metadata", "--format-version=1", "--locked"], cwd=ROOT,
                          check=True, stdout=subprocess.PIPE).stdout
     found = [p for p in json.loads(out)["packages"] if p["name"] == "otf-fonts-bundled"]
-    return Path(found[0]["manifest_path"]).parent / "fonts/NotoSans-Regular.ttf"
+    return Path(found[0]["manifest_path"]).parent / "fonts"
+
+
+def with_metrics(font, ascent, descent):
+    """A font with other metrics, in parts of its em. Browsers do not look at checksums."""
+    font = bytearray(font)
+    tables = {}
+    for at in range(12, 12 + 16 * struct.unpack_from(">H", font, 4)[0], 16):
+        tables[bytes(font[at:at + 4])] = struct.unpack_from(">I", font, at + 8)[0]
+    em = struct.unpack_from(">H", font, tables[b"head"] + 18)[0]
+    up, down = round(ascent * em), round(descent * em)
+    struct.pack_into(">hhh", font, tables[b"hhea"] + 4, up, -down, 0)
+    struct.pack_into(">hhhHH", font, tables[b"OS/2"] + 68, up, -down, 0, up, down)
+    return bytes(font)
 
 
 def ours(pages):
     out = subprocess.run(
         ["cargo", "run", "-q", "--release", "--locked", "-p", "otf-browser-page",
          "--example", "positions"],
-        cwd=ROOT, check=True, input="\n".join(p.encode().hex() for p in pages).encode(),
+        cwd=ROOT, check=True,
+        input="\n".join([f"font noto {FONT.hex()}", *(p.encode().hex() for p in pages)]).encode(),
         stdout=subprocess.PIPE).stdout.decode()
     return [read(line) for line in out.splitlines()]
 
@@ -219,6 +233,11 @@ await Promise.all(frames.map(async (frame) => {
   if (!inside.documentElement.style.fontFamily) return;
   const face = new frame.contentWindow.FontFace('noto', bytes);
   inside.fonts.add(await face.load());
+  // An inline box that shows nothing has no place of its own in Chrome, only that of what
+  // is in it.
+  const style = inside.createElement('style');
+  style.textContent = 'span { background: red }';
+  inside.head.append(style);
   // Exact widths of letters, as in print.
   inside.documentElement.style.textRendering = 'geometricPrecision';
 }));
@@ -226,8 +245,21 @@ for (const frame of document.querySelectorAll('iframe')) {
   const found = [];
   for (const e of frame.contentDocument.querySelectorAll('[id]')) {
     if (!e.getClientRects().length) continue;
-    const r = e.getBoundingClientRect();
-    found.push([e.id, r.x, r.y, r.width, r.height].join(' '));
+    // getBoundingClientRect() leaves out the parts without a width.
+    let all = [...e.getClientRects()];
+    // The blocks in an inline box are not its own.
+    if (e.tagName == 'SPAN') {
+      const same = (a, b) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+      const blocks = [...e.querySelectorAll('div')].map((b) => b.getBoundingClientRect());
+      const own = all.filter((r) => !blocks.some((b) => same(b, r)));
+      if (own.length) all = own;
+    }
+    // After a last line break, Chrome has one more that is nothing.
+    if (all.some((r) => r.width || r.height)) all = all.filter((r) => r.width || r.height);
+    const x = Math.min(...all.map((r) => r.left)), y = Math.min(...all.map((r) => r.top));
+    const right = Math.max(...all.map((r) => r.right));
+    const bottom = Math.max(...all.map((r) => r.bottom));
+    found.push([e.id, x, y, right - x, bottom - y].join(' '));
     // The window has the `overflow` of the body.
     const how = frame.contentWindow.getComputedStyle(e).overflowX;
     if (e.id != 'body' && how != 'visible' && how != 'clip' && e.tagName != 'CANVAS'
@@ -250,7 +282,7 @@ def chrome(program, pages):
 
 
 def some_in_chrome(program, pages):
-    data = base64.b64encode(FONT.read_bytes()).decode()
+    data = base64.b64encode(FONT).decode()
     frames = "".join(
         f'<iframe style="width:800px;height:600px;border:0" srcdoc="{html.escape(p)}"></iframe>'
         for p in pages)
@@ -325,19 +357,26 @@ def reduced(program, cases):
     return done + cases
 
 
-FONT = font()
+FONT = (fonts() / "NotoSans-Regular.ttf").read_bytes()
 
 
-def main():
+def find_chrome():
     program = os.environ.get("CHROME") or next(
         filter(None, map(shutil.which, ["google-chrome", "chromium", "chromium-browser"])), None)
     if not program:
         sys.exit("no Chrome or Chromium (or set CHROME)")
-    rng = random.Random(SEED)
-    pages = [make(rng) for _ in range(CASES)]
+    return program
+
+
+def main():
+    cases = int(sys.argv[1]) if len(sys.argv) > 1 else CASES
+    seed = int(sys.argv[2]) if len(sys.argv) > 2 else SEED
+    program = find_chrome()
+    rng = random.Random(seed)
+    pages = [make(rng) for _ in range(cases)]
     mine = ours(pages)
     theirs = chrome(program, pages)
-    if not len(mine) == len(theirs) == CASES:
+    if not len(mine) == len(theirs) == cases:
         sys.exit("some cases have no answer")
     bad = [case for case in zip(pages, mine, theirs) if differs(*case)]
     # The shortest ones say the most.
@@ -354,4 +393,5 @@ def main():
     sys.exit(bool(bad))
 
 
-main()
+if __name__ == "__main__":
+    main()

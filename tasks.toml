@@ -94,6 +94,10 @@ run = "python3 -I scripts/test-checks.py"
 [tasks."chrome:check"]
 run = "python3 -I scripts/check-chrome.py"
 
+# What Chrome makes of the ascent and descent of fonts (docs/RESEARCH.md). By hand, too.
+[tasks."chrome:fonts"]
+run = "python3 -I scripts/chrome-fonts.py"
+
 # Every fuzz target for 30 seconds, side by side. Needs a nightly toolchain and
 # cargo-fuzz.
 [tasks.fuzz]

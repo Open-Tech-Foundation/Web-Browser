@@ -158,8 +158,10 @@ The dedicated engine, in this order. Its design is in
   only a line break; spaces that are kept at the end of a line; text that is too wide,
   aligned to its start; no letters past the edge where a word is broken; wrapping
   that differs inside a line; `word-spacing`
-- [ ] `vertical-align: top` and `bottom` for inline boxes, `text-align-last`, and
-  `unicode-bidi`
+- [x] `vertical-align: top` and `bottom` for inline boxes
+- [ ] Fonts: ascent and descent in whole pixels, as an option; inline boxes that begin with
+  a space where a line ends, and that end with spaces that hang (upstream)
+- [ ] `text-align-last` and `unicode-bidi`
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox
 - [ ] Grid

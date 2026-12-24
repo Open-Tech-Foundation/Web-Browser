@@ -210,6 +210,16 @@ fn tells_how_far_to_scroll() {
     // What a box hides does not count outside.
     assert_eq!(reach(&laid, "e"), [0.0, 0.0, 20.0, 0.0]);
 
+    // The content ends there also if it has no width, but a box that is not in it counts
+    // only if it has an area.
+    for (style, down) in [("", 40.0), ("float:left", 40.0), ("position:absolute", 0.0)] {
+        let laid = Laid::new(&format!(
+            "<div id=a style='position:relative;width:100px;height:50px;overflow:auto'>
+             <div style='width:0;height:90px;{style}'></div></div>"
+        ));
+        assert_eq!(reach(&laid, "a"), [0.0, 0.0, down, 0.0], "{style}");
+    }
+
     // The page can be scrolled to the end of what is in it, but a fixed box stays.
     let laid = Laid::new(
         "<html style='overflow:hidden'><body style='margin:0'><p style='height:700px;margin:0'></p>

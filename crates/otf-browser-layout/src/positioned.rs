@@ -201,10 +201,15 @@ pub(crate) async fn complete(
     if source.scrolls() {
         // Margins and the padding at the end can be scrolled to, too. They are where the
         // boxes would be without `position`.
+        let mut floats = Length::ZERO;
         for child in &fragment.children {
             let Some(of) = cx.boxes.get(child.fragment.source) else {
                 continue;
             };
+            if of.is_apart() && !of.is_positioned() {
+                let bottom = child.at.y - moved(cx, of, inner).y + child.fragment.size.height;
+                floats = floats.max(bottom + child.margin.bottom);
+            }
             if !of.is_positioned() && child.fragment.text.is_none() {
                 let left = child.at.x - moved(cx, of, inner).x;
                 let right = left + child.fragment.size.width;
@@ -215,7 +220,7 @@ pub(crate) async fn complete(
             }
         }
         let (at_right, at_bottom) = source.begins();
-        follows.bottom = end;
+        follows.bottom = end.max(floats);
         if at_bottom {
             follows.top -= edges.padding.top;
         } else {
@@ -513,10 +518,6 @@ fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -
         left: border.left,
     };
     let mut add = |other: Sides| {
-        // As in Chrome, there is nothing to scroll to in what has no area.
-        if other.left >= other.right || other.top >= other.bottom {
-            return;
-        }
         edges.top = edges.top.min(other.top);
         edges.right = edges.right.max(other.right);
         edges.bottom = edges.bottom.max(other.bottom);
@@ -554,9 +555,15 @@ fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -
             all.right = all.right.max(x + inner.size.width);
             all.bottom = all.bottom.max(y + inner.size.height);
         }
-        add(all);
+        // CSS Overflow 3 §2.2: there is nothing to scroll to in what has no area.
+        if all.left < all.right && all.top < all.bottom {
+            add(all);
+        }
     }
-    add(follows);
+    // Where the content ends counts in each direction on its own.
+    if source.scrolls() || follows.left < follows.right && follows.top < follows.bottom {
+        add(follows);
+    }
     Sides {
         top: border.top - edges.top,
         right: edges.right - inner_right,

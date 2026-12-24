@@ -256,6 +256,18 @@ chosen these for all OTF projects.
 *Cost:* fonts from pages are hostile input to code that we do not maintain. So Fonts and
 we both fuzz it.
 
+## D38: Text that cannot wrap goes below a float
+
+2026-12-25. If a float leaves too little room for a text that cannot wrap, the text goes
+below it, as [CSS 2.2](https://www.w3.org/TR/CSS22/visuren.html#floats) says: a line box
+that is too small for any content is moved down until some fits or there are no more
+floats.
+
+*Rejected:* what Chrome does. It leaves the text beside the float, where it overflows, if
+the block has `white-space: nowrap` or `pre`. If only a `<span>` in it has, Chrome moves
+the text down as we do, so it does not follow a rule of its own either.
+*Cost:* such a page is higher than in Chrome.
+
 ---
 
 ## Open questions

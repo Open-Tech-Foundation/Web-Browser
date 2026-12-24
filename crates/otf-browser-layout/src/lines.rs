@@ -32,6 +32,8 @@ struct Object {
     ascent: Length,
     /// Whether it is at the top or bottom of the line instead.
     edge: Option<Edge>,
+    /// The inline box whose baseline its ascent is from, if not that of the block.
+    apart: Option<usize>,
     /// The boxes in it that are laid out by one further out.
     waiting: Arc<[Waiting]>,
 }
@@ -45,6 +47,8 @@ enum Edge {
 /// A paragraph, and what its parts are for.
 struct Text<'a> {
     prepared: Rc<dyn Prepared + 'a>,
+    /// How far each line reaches at least above and below its baseline.
+    strut: (Length, Length),
     pieces: Vec<Part>,
     objects: Vec<Option<Object>>,
     boxes: Vec<InlinePart<'a>>,
@@ -71,6 +75,8 @@ struct Apart {
 struct Part {
     id: BoxId,
     start: usize,
+    /// Like that of an inline box.
+    apart: Option<usize>,
     metrics: Metrics,
 }
 
@@ -89,13 +95,37 @@ struct InlinePart<'a> {
     end: [Length; 3],
     border: Sides,
     padding: Sides,
+    /// How far it is above the baseline of the block, or of the box that it is `apart` with.
     raise: Length,
+    /// The inline box at the top or bottom of the line that it is in, or is itself.
+    apart: Option<usize>,
+    /// If it is that box, where that is.
+    edge: Option<Edge>,
     metrics: Metrics,
     /// The height that it has in a line.
     line: Length,
 }
 
+/// What is at the top or bottom of a line, with all that is aligned with it: §10.8.1 calls
+/// it an aligned subtree.
+struct Aligned {
+    /// The inline box.
+    place: usize,
+    edge: Edge,
+    /// How far it reaches above and below its own baseline.
+    above: Length,
+    below: Length,
+    /// Where that baseline is, from the top of the line.
+    baseline: Length,
+}
+
 impl InlinePart<'_> {
+    /// How far it reaches above and below the baseline that its `raise` is from.
+    fn reach(&self) -> (Length, Length) {
+        let above = self.raise + self.metrics.ascent + leading(self.metrics, self.line);
+        (above, self.line - above)
+    }
+
     /// What it is in a line, and how far that reaches above its baseline.
     fn fragment(&self, width: Length) -> (Length, Fragment) {
         let above = self.metrics.ascent + self.padding.top + self.border.top;
@@ -108,9 +138,15 @@ impl InlinePart<'_> {
     }
 }
 
+/// What is added above letters to make them as high as a line: §10.8.1.
+fn leading(metrics: Metrics, line: Length) -> Length {
+    (line - metrics.ascent - metrics.descent).half()
+}
+
 /// How a box in a line stands to the one around it.
 struct Around {
     raise: Length,
+    apart: Option<usize>,
     metrics: Metrics,
     size: f64,
 }
@@ -166,16 +202,20 @@ impl<'a> Text<'a> {
         objects: Vec<Object>,
     ) -> Option<Self> {
         let mut objects = objects.into_iter();
-        let around = |style: &Computed, raise| Around {
+        let around = |style: &Computed, raise, apart| Around {
             raise,
+            apart,
             metrics: cx.text.metrics(style),
             size: style.font.size.0,
         };
         let is_rtl = source.style.direction.direction == TextDirection::Rtl;
         let mut open: Vec<(usize, Around)> = Vec::new();
-        let root = around(&source.style, Length::ZERO);
+        let root = around(&source.style, Length::ZERO, None);
+        let height = line_height(&source.style, root.metrics);
+        let above = root.metrics.ascent + leading(root.metrics, height);
         let mut text = Self {
             prepared: Rc::new(Nothing),
+            strut: (above, height - above),
             pieces: Vec::new(),
             objects: Vec::new(),
             boxes: Vec::new(),
@@ -199,8 +239,7 @@ impl<'a> Text<'a> {
                     let metrics = cx.text.metrics(&inner.style);
                     let line = line_height(&inner.style, metrics);
                     // §10.8.1: the box that is aligned is as high as its line height.
-                    let half = (line - metrics.ascent - metrics.descent).half();
-                    let ascent = metrics.ascent + half;
+                    let ascent = metrics.ascent + leading(metrics, line);
                     let raise = raise_of(&inner.style, metrics, outside, ascent, line - ascent);
                     let left = [margin.left, edges.border.left, edges.padding.left];
                     let right = [margin.right, edges.border.right, edges.padding.right];
@@ -217,11 +256,17 @@ impl<'a> Text<'a> {
                         end: if is_rtl { left } else { right },
                         border: edges.border,
                         padding: edges.padding,
-                        raise: raise.unwrap_or(outside.raise),
+                        raise: raise.unwrap_or(Length::ZERO),
+                        apart: match raise {
+                            Ok(_) => outside.apart,
+                            Err(_) => Some(text.boxes.len()),
+                        },
+                        edge: raise.err(),
                         line,
                         metrics,
                     };
-                    open.push((text.boxes.len(), around(&inner.style, part.raise)));
+                    let inside = around(&inner.style, part.raise, part.apart);
+                    open.push((text.boxes.len(), inside));
                     text.boxes.push(part);
                 }
                 Item::Close { is_last, .. } => {
@@ -247,6 +292,7 @@ impl<'a> Text<'a> {
                     text.pieces.push(Part {
                         id,
                         start: range.start,
+                        apart: outside.apart,
                         metrics: cx.text.metrics(&inner.style),
                     });
                     text.objects.push(None);
@@ -262,7 +308,10 @@ impl<'a> Text<'a> {
                         match raise {
                             Ok(raise) => {
                                 object.ascent += raise;
-                                (ascent, below) = (object.ascent, descent - raise);
+                                object.apart = outside.apart;
+                                if object.apart.is_none() {
+                                    (ascent, below) = (object.ascent, descent - raise);
+                                }
                             }
                             Err(edge) => object.edge = Some(edge),
                         }
@@ -283,6 +332,7 @@ impl<'a> Text<'a> {
                     text.pieces.push(Part {
                         id,
                         start: range.start,
+                        apart: outside.apart,
                         metrics: Metrics::default(),
                     });
                     text.objects.push(object);
@@ -360,6 +410,14 @@ impl<'a> Text<'a> {
     }
 }
 
+/// The baseline of what is aligned with an inline box, or else that of the line.
+fn baseline_of(aligned: &[Aligned], apart: Option<usize>, line: Length) -> Length {
+    let found = apart.and_then(|place| aligned.binary_search_by_key(&place, |a| a.place).ok());
+    found
+        .and_then(|found| aligned.get(found))
+        .map_or(line, |one| one.baseline)
+}
+
 fn sum(lengths: [Length; 3]) -> Length {
     lengths.into_iter().fold(Length::ZERO, |all, one| all + one)
 }
@@ -414,6 +472,7 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             height,
             ascent: baseline.map_or(height, |line| margin.top + line),
             edge: None,
+            apart: None,
             fragment: Some(fragment),
             waiting,
         });
@@ -449,15 +508,16 @@ pub(crate) async fn add<'a>(
             flow.add_float(cx, id, inner).await;
         }
         // Those at the start of the line do not depend on what is in it.
-        while let Some(&Apart { id, byte, .. }) = text.floats.front()
+        while let Some(&Apart { id, byte, order }) = text.floats.front()
             && byte <= at
+            && !text.has_edge_before(cx, at, order)
         {
             text.floats.pop_front();
             flow.add_float(cx, id, inner).await;
         }
         let mut y = flow.here();
         let mut gap = flow.gap(y, y, inner);
-        let line = 'again: loop {
+        let (line, aligned) = 'again: loop {
             cx.charge(64);
             let x = gap.left - flow.x;
             let Some(line) = text.prepared.line(at, x, gap.width().or_zero()) else {
@@ -469,7 +529,7 @@ pub(crate) async fn add<'a>(
             cx.charge(line.next.saturating_sub(at));
             cx.charge(line.boxes.len().saturating_mul(16));
             cx.go_on().await;
-            let line = text.with_edges(line);
+            let (line, aligned) = text.with_edges(line);
             let indent = if at == 0 { text.indent } else { Length::ZERO };
             if let Some(next) = gap.next
                 && line.width + indent > gap.width()
@@ -496,7 +556,15 @@ pub(crate) async fn add<'a>(
                 {
                     // Spaces at the end of a line take no room.
                     let before = text.width_before(&line, at, byte, order).min(line.width);
-                    if before + indent + float.width() <= gap.width() {
+                    // §9.5.1 rule 6: it is not above what is before it, which may have to
+                    // leave a line that has less room.
+                    let left = (gap.width() - float.width()).or_zero();
+                    cx.charge(line.next.saturating_sub(at));
+                    let stays = || {
+                        let line = text.prepared.line(at, x, left);
+                        line.is_some_and(|line| line.next >= byte && line.width + indent <= left)
+                    };
+                    if before + indent + float.width() <= gap.width() && stays() {
                         flow.place_float(cx, float, y, inner);
                         // The line has less room now.
                         gap = flow.gap(y, y, inner);
@@ -505,10 +573,10 @@ pub(crate) async fn add<'a>(
                 }
                 later.push(id);
             }
-            break line;
+            break (line, aligned);
         };
         let top = y - flow.base();
-        text.put(cx, &line, top, inner, flow);
+        text.put(cx, &line, &aligned, top, inner, flow);
         flow.end = top + line.height;
         text.leave_waiting(cx, lines, &line, at, top, inner, flow);
         if line.next <= at {
@@ -540,23 +608,74 @@ impl Text<'_> {
         at < length || at == length && (length == 0 || self.ends_with_break)
     }
 
+    /// Whether an inline box with an edge begins at a byte of the text, before something
+    /// else that is there. A line with that is not empty.
+    fn has_edge_before(&self, cx: &Cx<'_>, at: usize, order: usize) -> bool {
+        let first = self.boxes.partition_point(|part| part.range_start < at);
+        let boxes = self.boxes.iter().skip(first);
+        let mut before = boxes.take_while(|part| part.opened < order);
+        before.any(|part| {
+            cx.charge(1);
+            let has = |edge: [Length; 3]| edge.iter().any(|length| *length != Length::ZERO);
+            has(part.start) || part.closed < order && has(part.end)
+        })
+    }
+
     /// Makes room in a line for its inline boxes, which count also without text of their
-    /// own, and for the boxes at its top and bottom.
-    fn with_edges(&self, mut line: Line) -> Line {
-        let (mut above, mut below) = (line.baseline, line.height - line.baseline);
-        let inline = line
-            .boxes
-            .iter()
-            .filter_map(|(place, ..)| self.boxes.get(*place));
-        for part in inline {
-            let Metrics {
-                ascent, descent, ..
-            } = part.metrics;
-            let half = (part.line - ascent - descent).half();
-            above = above.max(part.raise + ascent + half);
-            below = below.max(part.line - half - ascent - part.raise);
+    /// own, and for what is at its top and bottom.
+    fn with_edges(&self, mut line: Line) -> (Line, Vec<Aligned>) {
+        let inline = || {
+            let places = line.boxes.iter().map(|(place, ..)| *place);
+            places.filter_map(|place| Some((place, self.boxes.get(place)?)))
+        };
+        let mut aligned: Vec<Aligned> = inline()
+            .filter_map(|(place, part)| {
+                Some(Aligned {
+                    place,
+                    edge: part.edge?,
+                    above: -Length::MAX,
+                    below: -Length::MAX,
+                    baseline: Length::ZERO,
+                })
+            })
+            .collect();
+        aligned.sort_by_key(|aligned| aligned.place);
+        let (mut above, mut below) = if aligned.is_empty() {
+            (line.baseline, line.height - line.baseline)
+        } else {
+            // What Fonts says has these in it, as if they were on the baseline.
+            self.strut
+        };
+        let mut reach = |apart: Option<usize>, up: Length, down: Length| {
+            let found =
+                apart.and_then(|place| aligned.binary_search_by_key(&place, |a| a.place).ok());
+            if let Some(aligned) = found.and_then(|found| aligned.get_mut(found)) {
+                aligned.above = aligned.above.max(up);
+                aligned.below = aligned.below.max(down);
+            } else {
+                above = above.max(up);
+                below = below.max(down);
+            }
+        };
+        for (_, part) in inline() {
+            let (up, down) = part.reach();
+            reach(part.apart, up, down);
+        }
+        for (piece, _) in &line.objects {
+            if let Some(Some(object)) = self.objects.get(*piece)
+                && object.edge.is_none()
+            {
+                reach(object.apart, object.ascent, object.height - object.ascent);
+            }
         }
         for wanted in [Edge::Top, Edge::Bottom] {
+            for one in aligned.iter().filter(|one| one.edge == wanted) {
+                let height = one.above + one.below;
+                match wanted {
+                    Edge::Top => below = below.max(height - above),
+                    Edge::Bottom => above = above.max(height - below),
+                }
+            }
             for (piece, _) in &line.objects {
                 if let Some(Some(object)) = self.objects.get(*piece)
                     && object.edge == Some(wanted)
@@ -571,13 +690,21 @@ impl Text<'_> {
         let down = above - line.baseline;
         line.height = above + below;
         line.baseline = above;
+        for one in &mut aligned {
+            one.baseline = match one.edge {
+                Edge::Top => one.above,
+                Edge::Bottom => line.height - one.below,
+            };
+        }
         for run in &mut line.runs {
+            let apart = self.pieces.get(run.piece).and_then(|piece| piece.apart);
+            let down = down + baseline_of(&aligned, apart, above) - above;
             run.baseline += down;
             for glyph in &mut run.glyphs {
                 glyph.y += down;
             }
         }
-        line
+        (line, aligned)
     }
 
     /// Notes the absolutely positioned boxes in a line that was just put.
@@ -623,7 +750,15 @@ impl Text<'_> {
     }
 
     /// Puts a line `top` below that of the box.
-    fn put(&mut self, cx: &Cx<'_>, line: &Line, top: Length, inner: &Inner, flow: &mut Flow) {
+    fn put(
+        &mut self,
+        cx: &Cx<'_>,
+        line: &Line,
+        aligned: &[Aligned],
+        top: Length,
+        inner: &Inner,
+        flow: &mut Flow,
+    ) {
         let baseline = top + line.baseline;
         let first = flow.baselines.map_or(baseline, |(first, _)| first);
         flow.baselines = Some((first, baseline));
@@ -651,7 +786,7 @@ impl Text<'_> {
                 continue;
             };
             let (above, fragment) = part.fragment(right - left);
-            let y = baseline - part.raise - above;
+            let y = top + baseline_of(aligned, part.apart, line.baseline) - part.raise - above;
             put(left, y, Sides::default(), Arc::new(fragment));
         }
         for run in &line.runs {
@@ -685,7 +820,7 @@ impl Text<'_> {
             };
             let margin = object.margin;
             let y = match object.edge {
-                None => baseline - object.ascent,
+                None => top + baseline_of(aligned, object.apart, line.baseline) - object.ascent,
                 Some(Edge::Top) => top,
                 Some(Edge::Bottom) => top + line.height - object.height,
             };
@@ -727,6 +862,7 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
                         height: Length::ZERO,
                         ascent: Length::ZERO,
                         edge: None,
+                        apart: None,
                     });
                 }
             }
