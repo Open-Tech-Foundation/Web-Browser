@@ -167,7 +167,7 @@ Only where writing our own would be unsafe or wasteful. Each needs an entry in
 |---|---|---|
 | TLS and cryptography | `rustls`, as in ES-Runtime | [D28](DECISIONS.md#d28-rustls-with-its-c-cryptography), accepted |
 | Linux system calls | `rustix`, as in ES-Runtime | To decide in M0 |
-| Shaping and Unicode data | HarfRust, Skrifa, ICU4X, through Fonts | [D37](DECISIONS.md#d37-the-outside-crates-that-fonts-needs), proposed |
+| Shaping and Unicode data | HarfRust, Skrifa, ICU4X, through Fonts | [D37](DECISIONS.md#d37-the-outside-crates-that-fonts-needs), accepted |
 | Window system | — | [Q1](DECISIONS.md#open-questions) |
 | Async I/O in the network process | `tokio`, as in ES-Runtime | Comes with the HTTP project |
 
@@ -395,13 +395,20 @@ Freeing the trees goes through a list as well.
 
 ### 8.5 Text
 
-The trait `TextMeasure` has three questions: *prepare* this paragraph; what are its
-smallest and largest widths; and *the next line*, from here, in this much room.
+The trait `TextMeasure` has two questions: how high is the font of a style, and
+*prepare* this paragraph. A prepared one tells its least width, and gives *the next
+line*, from here, in this much room. The widest it gets is that of its lines with no
+limit to the room.
 
 Beside a float every line can have another width. So Fonts prepares a paragraph once, and
 then gives one line at a time. A line can be tried, and tried again in less room, before
 it is taken. Where a line may break, shaping, order
-and the edges of inline boxes stay with Fonts; placing lines and floats is ours.
+and the edges of inline boxes stay with Fonts; placing lines and floats is ours, and so
+is how high inline boxes are and how they are aligned.
+
+In a fragment, the parts of a line are beside each other: inline boxes first, outer ones
+before inner ones, then text and boxes in the line. An inline box in three lines has
+three fragments.
 
 There is no stand-in for text, not in tests either: they use the bundled fonts, which
 are the same on every machine.

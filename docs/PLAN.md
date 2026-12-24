@@ -153,7 +153,13 @@ The dedicated engine, in this order. Its design is in
 - [ ] The runner for Web Platform Tests that state positions in the page
 - [x] Floats beside blocks, and `clear`
 - [x] Fonts: one line at a time (upstream)
-- [ ] Lines of text, both directions, also beside floats
+- [x] Lines of text, inline boxes, and boxes and floats in lines, set by Fonts
+- [ ] Fonts: what lines still lack (upstream). Inline boxes that are empty, or that hold
+  only a line break; spaces that are kept at the end of a line; text that is too wide,
+  aligned to its start; no letters past the edge where a word is broken; wrapping
+  that differs inside a line; `word-spacing`
+- [ ] `vertical-align: top` and `bottom` for inline boxes, `text-align-last`, and
+  `unicode-bidi`
 - [ ] Positioning, sticky, overflow and nested scrolling
 - [ ] Flexbox
 - [ ] Grid

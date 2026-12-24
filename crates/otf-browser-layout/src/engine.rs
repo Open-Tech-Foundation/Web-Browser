@@ -12,6 +12,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::boxes::{BoxTree, Content};
 use crate::floats::{FloatBox, Floats};
+use crate::text::TextMeasure;
 use crate::{BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, replaced, sizes};
 
 /// How many questions may wait for each other.
@@ -200,7 +201,7 @@ impl Layout {
         Ok(())
     }
 
-    /// Lays the page out in a window. `work` is how many questions may be asked.
+    /// Lays the page out in a window. `work` is how much may be done, a question being 1.
     ///
     /// The fragment is that of the window. The same page, window and styles always give
     /// the same one, whatever was laid out before.
@@ -208,7 +209,12 @@ impl Layout {
     /// # Errors
     ///
     /// [`LimitReached`].
-    pub fn run(&mut self, window: Size, work: u64) -> Result<Arc<Fragment>, LimitReached> {
+    pub fn run(
+        &mut self,
+        window: Size,
+        text: &dyn TextMeasure,
+        work: u64,
+    ) -> Result<Arc<Fragment>, LimitReached> {
         self.kept.resize_with(self.boxes.boxes.len(), Kept::default);
         let room = Room {
             width: window.width,
@@ -220,11 +226,13 @@ impl Layout {
         };
         let engine = Rc::new(Engine {
             boxes: &self.boxes,
+            text,
             kept: RefCell::new(&mut self.kept),
             next: RefCell::new(None),
             answer: RefCell::new(None),
             widths: Cell::new(None),
             work: Cell::new(work),
+            is_over: Cell::new(false),
         });
         engine.run(self.boxes.root, room)
     }
@@ -240,6 +248,7 @@ type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 /// What the functions of a layout share.
 pub(crate) struct Engine<'a> {
     pub boxes: &'a BoxTree,
+    pub text: &'a dyn TextMeasure,
     kept: RefCell<&'a mut Vec<Kept>>,
     /// The question that was just asked.
     next: RefCell<Option<Task<'a>>>,
@@ -248,6 +257,7 @@ pub(crate) struct Engine<'a> {
     /// The same, if it was for widths.
     widths: Cell<Option<Widths>>,
     work: Cell<u64>,
+    is_over: Cell<bool>,
 }
 
 /// How the functions hold it.
@@ -270,6 +280,10 @@ impl<'a> Engine<'a> {
                 return Err(LimitReached::Work);
             }
         }
+        // What ran out of work at the very end may have left something out.
+        if self.is_over() {
+            return Err(LimitReached::Work);
+        }
         let answer = self.answer.take().ok_or(LimitReached::Work)?;
         Ok(answer.fragment)
     }
@@ -284,7 +298,29 @@ impl<'a> Engine<'a> {
     /// Counts work that is not a question.
     pub fn charge(&self, steps: usize) {
         let steps = u64::try_from(steps / 16).unwrap_or(u64::MAX);
-        self.work.set(self.work.get().saturating_sub(steps));
+        let left = self.work.get().checked_sub(steps);
+        self.work.set(left.unwrap_or(0));
+        if left.is_none() {
+            self.is_over.set(true);
+        }
+    }
+
+    /// Whether more work was counted than there may be.
+    pub fn is_over(&self) -> bool {
+        self.is_over.get()
+    }
+
+    /// Goes on only if there may be more work. Otherwise it waits for nothing, which ends
+    /// the layout. Whatever counts its work in a loop has to wait for this in it.
+    pub async fn go_on(&self) {
+        std::future::poll_fn(|_| {
+            if self.is_over() {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })
+        .await;
     }
 
     fn kept<T>(&self, id: BoxId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {

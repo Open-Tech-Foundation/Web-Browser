@@ -3,7 +3,8 @@
 //!
 //! So far: the parser of `otf-browser-html` builds the document of `otf-browser-dom`,
 //! `otf-browser-style` gives each element a [style](style_all), and
-//! `otf-browser-layout` takes both, and is told what is [`special`].
+//! `otf-browser-layout` takes both, and is told what is [`special`]. It measures text
+//! with [`Fonts`].
 //!
 //! ```
 //! use otf_browser_page::parse_document;
@@ -16,8 +17,10 @@
 #![forbid(unsafe_code)]
 
 mod dom_sink;
+mod fonts;
 
 pub use dom_sink::DomSink;
+pub use fonts::Fonts;
 
 use std::collections::HashMap;
 

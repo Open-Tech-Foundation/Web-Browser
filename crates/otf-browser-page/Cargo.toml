@@ -14,6 +14,10 @@ otf-browser-dom.workspace = true
 otf-browser-html.workspace = true
 otf-browser-layout.workspace = true
 otf-browser-style.workspace = true
+otf-fonts-bundled.workspace = true
+otf-fonts-core.workspace = true
+otf-fonts-layout.workspace = true
+otf-fonts-shape.workspace = true
 
 [dev-dependencies]
 otf-browser-css.workspace = true

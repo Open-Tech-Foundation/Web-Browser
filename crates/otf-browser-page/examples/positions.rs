@@ -6,16 +6,18 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::{BufWriter, Write, stdin, stdout};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_layout::{Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, special, style_all};
 use otf_browser_style::{PageState, Rules, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut out = BufWriter::new(stdout().lock());
+    let fonts = Fonts::bundled();
     for line in stdin().lines() {
         let line = line?;
         let bytes: Result<Vec<u8>, _> = line
@@ -23,12 +25,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .chunks(2)
             .map(|pair| u8::from_str_radix(&String::from_utf8_lossy(pair), 16))
             .collect();
-        writeln!(out, "{}", positions(&String::from_utf8(bytes?)?)?)?;
+        writeln!(out, "{}", positions(&String::from_utf8(bytes?)?, &fonts)?)?;
     }
     Ok(out.flush()?)
 }
 
-fn positions(html: &str) -> Result<String, Box<dyn Error>> {
+fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
     let document = parse_document(html)?;
     let font = FontSizes::assumed(16.0);
     let device = Device {
@@ -71,20 +73,29 @@ fn positions(html: &str) -> Result<String, Box<dyn Error>> {
         width: Length::from_px(800.0),
         height: Length::from_px(600.0),
     };
-    let fragment = layout.run(window, 1_000_000)?;
-    let mut found = Vec::new();
+    let fragment = layout.run(window, fonts, 1_000_000)?;
+    // An element in several lines has a part in each.
+    let mut found: BTreeMap<String, [f64; 4]> = BTreeMap::new();
     let mut rest: Vec<(Length, Length, &Fragment)> = vec![(Length::ZERO, Length::ZERO, &fragment)];
     while let Some((x, y, fragment)) = rest.pop() {
         let node = layout.boxes().get(fragment.source).and_then(|b| b.node);
         let id = node.and_then(|node| document.element(node)?.attribute("id"));
-        if let Some(id) = id {
-            let place = [x, y, fragment.size.width, fragment.size.height].map(Length::to_px);
-            let [x, y, width, height] = place;
-            found.push(format!("{id} {x} {y} {width} {height}"));
+        // Text has the element that it is in as its box in the tree.
+        if let Some(id) = id.filter(|_| fragment.text.is_none()) {
+            let [x, y, width, height] =
+                [x, y, fragment.size.width, fragment.size.height].map(Length::to_px);
+            let part = [x, y, x + width, y + height];
+            let all = found.entry(id.to_owned()).or_insert(part);
+            for (side, (all, one)) in all.iter_mut().zip(part).enumerate() {
+                *all = if side < 2 { all.min(one) } else { all.max(one) };
+            }
         }
         for child in &fragment.children {
             rest.push((x + child.at.x, y + child.at.y, &child.fragment));
         }
     }
-    Ok(found.join(";"))
+    let found = found.iter().map(|(id, [left, top, right, bottom])| {
+        format!("{id} {left} {top} {} {}", right - left, bottom - top)
+    });
+    Ok(found.collect::<Vec<_>>().join(";"))
 }

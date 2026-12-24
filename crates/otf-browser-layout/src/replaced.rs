@@ -13,13 +13,7 @@ use crate::{BoxId, Fragment, Length, Natural, Size};
 const DEFAULT: (f64, f64) = (300.0, 150.0);
 
 pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
-    let mut fragment = Fragment {
-        source: id,
-        size: Size::default(),
-        border: crate::Sides::default(),
-        padding: crate::Sides::default(),
-        children: Vec::new(),
-    };
+    let mut fragment = Fragment::new(id, Size::default());
     if let Some(source) = cx.boxes.get(id)
         && let Content::Replaced(natural) = source.content
     {

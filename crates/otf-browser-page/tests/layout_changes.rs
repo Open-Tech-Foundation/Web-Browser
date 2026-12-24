@@ -13,7 +13,7 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{describe, special_in_test, styles, window};
+use common::{describe, fonts, special_in_test, styles, window};
 use otf_browser_dom::{Attribute, AttributeNamespace, Document, Element, NodeData, NodeId};
 use otf_browser_layout::{Change, Layout, Source};
 use otf_browser_page::parse_document;
@@ -63,6 +63,11 @@ const STYLES: &[&str] = &[
     "min-height:20px",
     "white-space:pre",
     "font-size:2em;width:10em",
+    "float:right;width:30px",
+    "vertical-align:top",
+    "vertical-align:super",
+    "line-height:40px",
+    "text-align:center",
 ];
 const NAMES: &[&str] = &["div", "div", "div", "span", "b", "p", "img", "br"];
 
@@ -103,7 +108,16 @@ fn change(document: &mut Document, random: &mut Random) -> Vec<NodeId> {
         5..8 => {
             // Something new, before a node or at the end of one.
             let new = if random.below(3) == 0 {
-                NodeData::Text(random.pick(&[" ", "word", " a\nb "]).into())
+                NodeData::Text(
+                    random
+                        .pick(&[
+                            " ",
+                            "word",
+                            " a\nb ",
+                            "some words that take a line or two of a box ",
+                        ])
+                        .into(),
+                )
             } else {
                 NodeData::Element(Element::html(random.pick(NAMES)))
             };
@@ -185,9 +199,13 @@ fn run(seed: u64, steps: usize) {
         };
         let changes = changes(&document, contents, &old, &new);
         layout.change(&source, &changes).expect("few boxes");
-        let updated = layout.run(window(), 1_000_000).expect("little work");
+        let updated = layout
+            .run(window(), fonts(), 1_000_000)
+            .expect("little work");
         let mut fresh = Layout::new(&source).expect("few boxes");
-        let expected = fresh.run(window(), 1_000_000).expect("little work");
+        let expected = fresh
+            .run(window(), fonts(), 1_000_000)
+            .expect("little work");
         let updated = describe(&updated, layout.boxes());
         let expected = describe(&expected, fresh.boxes());
         if updated != expected {
@@ -240,9 +258,11 @@ fn only_what_changed_is_laid_out() {
         };
         Layout::new(&source).expect("few boxes")
     };
-    layout.run(window(), 10_000).expect("little work");
+    layout.run(window(), fonts(), 10_000).expect("little work");
     // Nothing changed: one question is enough.
-    let again = layout.run(window(), 1).expect("an answer that was kept");
+    let again = layout
+        .run(window(), fonts(), 1)
+        .expect("an answer that was kept");
     set_style(&mut document, node, "height:10px");
     let new = styles(&document);
     let source = Source {
@@ -254,6 +274,6 @@ fn only_what_changed_is_laid_out() {
         .change(&source, &[Change::Style(node)])
         .expect("few boxes");
     // The window, the root, and the body with what is in it, but nothing in that.
-    let changed = layout.run(window(), 1_005).expect("little work");
+    let changed = layout.run(window(), fonts(), 1_005).expect("little work");
     assert_ne!(again, changed);
 }

@@ -26,6 +26,16 @@ impl Length {
         Self((px * 64.0).round() as i32)
     }
 
+    /// So many CSS pixels, to the next 1/64 above, for something that has to fit.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a cast of a float stops at the end of the range"
+    )]
+    pub fn to_hold(px: f64) -> Self {
+        Self((px * 64.0).ceil() as i32)
+    }
+
     /// In CSS pixels. This is exact.
     #[must_use]
     pub fn to_px(self) -> f64 {

@@ -12,20 +12,15 @@ use otf_browser_style::values::{AutoLength, TextDirection};
 
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
-use crate::floats::{FloatBox, Floats, Side, cleared};
+use crate::floats::{FloatBox, Floats, Gap, Side, cleared};
+use crate::lines;
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
 /// Lays out a box with blocks in it.
 pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let Some(source) = cx.boxes.get(id) else {
-        let fragment = Fragment {
-            source: id,
-            size: Size::default(),
-            border: Sides::default(),
-            padding: Sides::default(),
-            children: Vec::new(),
-        };
+        let fragment = Fragment::new(id, Size::default());
         return Answer {
             margins: room.margins,
             ..Answer::new(fragment, None)
@@ -73,18 +68,22 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         floats: room.floats.clone(),
         added: Vec::new(),
         looked_from: None,
+        baselines: None,
         children: Vec::new(),
     };
     if is_independent || edges.top() > Length::ZERO {
         flow.begin();
+    }
+    if let Some(lines) = lines::of(source) {
+        lines::add(cx, source, lines, &inner, &mut flow).await;
     }
     if let Content::Blocks(blocks) = &source.content {
         for &block in blocks {
             if let Some(child) = cx.boxes.get(block) {
                 let side = Side::new(child.style.boxes.float, inner.direction);
                 match side.filter(|_| child.is_apart()) {
-                    Some(side) if !child.is_positioned() => {
-                        flow.add_float(cx, block, child, side, &inner).await;
+                    Some(_) if !child.is_positioned() => {
+                        flow.add_float(cx, block, &inner).await;
                     }
                     _ if child.is_apart() => {}
                     _ if child.is_independent() => {
@@ -116,16 +115,15 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     if flow.top.is_some() && (height.definite.is_some() || height_with_borders != content) {
         flow.margins = Margins::default();
     }
-    let fragment = Fragment {
-        source: id,
-        size: Size {
-            width,
-            height: height_with_borders,
-        },
-        border: edges.border,
-        padding: edges.padding,
-        children: flow.children,
+    let size = Size {
+        width,
+        height: height_with_borders,
     };
+    let mut fragment = Fragment::new(id, size);
+    fragment.border = edges.border;
+    fragment.padding = edges.padding;
+    fragment.baselines = flow.baselines;
+    fragment.children = flow.children;
     let floats = if is_independent {
         Vec::new()
     } else {
@@ -172,16 +170,16 @@ fn across(
 }
 
 /// The place for what is in a box.
-struct Inner {
-    left: Length,
-    width: Length,
+pub(crate) struct Inner {
+    pub left: Length,
+    pub width: Length,
     /// If it is known before the content is laid out.
-    height: Option<Length>,
+    pub height: Option<Length>,
     direction: TextDirection,
 }
 
 impl Inner {
-    fn is_rtl(&self) -> bool {
+    pub fn is_rtl(&self) -> bool {
         self.direction == TextDirection::Rtl
     }
 }
@@ -190,7 +188,7 @@ impl Inner {
 ///
 /// There are two ways to say where something is: from the corner of the box, and, for
 /// floating boxes, from where the room began. The first is `base` below the second.
-struct Flow {
+pub(crate) struct Flow {
     /// How far the box begins below where its room did, once that is known.
     top: Option<Length>,
     /// The same, as far as something in it already went by it.
@@ -198,33 +196,47 @@ struct Flow {
     /// The sides with floating boxes that begin where it does. Counts until it has begun.
     adjoins: (bool, bool),
     /// Where the last block ended, from the top of the box.
-    end: Length,
+    pub end: Length,
     /// The margins since then, or since the room began.
     margins: Margins,
     /// Whether they do not collapse with the one below the box.
     keeps_margins: bool,
     /// Where the content begins, from the left of the room.
-    x: Length,
+    pub x: Length,
     /// The floating boxes there are, seen from the room.
     floats: Floats,
     /// Those of them that are in this box.
     added: Vec<FloatBox>,
     /// From where on the floating boxes outside matter.
     looked_from: Option<Length>,
-    children: Vec<Placed>,
+    /// Of the first and the last line in it, from the top of the box.
+    pub baselines: Option<(Length, Length)>,
+    pub children: Vec<Placed>,
 }
 
 impl Flow {
     /// Something keeps the margins so far apart from what follows: the box begins here.
-    fn begin(&mut self) {
+    pub fn begin(&mut self) {
         if self.top.is_none() {
             self.top = Some(std::mem::take(&mut self.margins).length());
         }
     }
 
     /// The top of the box, seen from the room.
-    fn base(&self) -> Length {
+    pub fn base(&self) -> Length {
         self.place.or(self.top).unwrap_or(Length::ZERO)
+    }
+
+    /// Where the next line goes, seen from the room.
+    pub fn here(&self) -> Length {
+        self.base() + self.end
+    }
+
+    /// The room for a line there.
+    pub fn gap(&mut self, from: Length, to: Length, inner: &Inner) -> Gap {
+        self.look_from(from);
+        let gap = self.floats.gap(from, to, self.x, self.x + inner.width);
+        gap.or_empty(inner.is_rtl())
     }
 
     /// Where a top edge would be with these margins above it, seen from the room.
@@ -440,6 +452,14 @@ impl Flow {
     }
 
     fn put(&mut self, inner: &Inner, x: Length, y: Length, margin: Sides, answer: Answer) {
+        if let Some((first, last)) = answer.fragment.baselines {
+            let first = self.baselines.map_or(y + first, |(first, _)| first);
+            self.baselines = Some((first, y + last));
+        }
+        self.put_apart(inner, x, y, margin, answer);
+    }
+
+    fn put_apart(&mut self, inner: &Inner, x: Length, y: Length, margin: Sides, answer: Answer) {
         self.children.push(Placed {
             at: Point {
                 x: inner.left + x,
@@ -539,17 +559,50 @@ impl Flow {
         }
     }
 
-    async fn add_float(
-        &mut self,
-        cx: &Cx<'_>,
+    /// Puts a floating box where the last block ended.
+    pub async fn add_float(&mut self, cx: &Cx<'_>, id: BoxId, inner: &Inner) {
+        if let Some(float) = self.ask_float(cx, id, inner).await {
+            let y = self.after(self.margins);
+            self.place_float(float, y, inner);
+        }
+    }
+
+    /// Lays a floating box out.
+    pub async fn ask_float<'a>(
+        &self,
+        cx: &Cx<'a>,
         id: BoxId,
-        child: &LayoutBox,
-        side: Side,
         inner: &Inner,
-    ) {
+    ) -> Option<Floating<'a>> {
+        let child = cx.boxes.get(id)?;
+        let side = Side::new(child.style.boxes.float, inner.direction)?;
+        let margin = margins(&child.style.boxes, inner.width);
+        let room = Room {
+            width: inner.width - margin.across(),
+            around_width: inner.width,
+            around_height: inner.height,
+            fits: true,
+            ..Room::default()
+        };
+        let answer = engine::lay_out(cx, id, room).await;
+        Some(Floating {
+            child,
+            side,
+            margin,
+            answer,
+        })
+    }
+
+    /// Puts a floating box where there is room for it from `y` on.
+    pub fn place_float(&mut self, float: Floating<'_>, y: Length, inner: &Inner) {
+        let width = float.width();
+        let Floating {
+            child,
+            side,
+            margin,
+            answer,
+        } = float;
         let boxes = &child.style.boxes;
-        let margin = margins(boxes, inner.width);
-        let y = self.after(self.margins);
         let from = self.clear_to(boxes, y, inner).map_or(y, |end| end.max(y));
         if self.top.is_none() {
             self.place = Some(y);
@@ -559,34 +612,40 @@ impl Flow {
             }
         }
         self.look_from(y);
-        let room = Room {
-            width: inner.width - margin.across(),
-            around_width: inner.width,
-            around_height: inner.height,
-            fits: true,
-            ..Room::default()
-        };
-        let answer = engine::lay_out(cx, id, room).await;
-        let size = answer.fragment.size;
-        let width = size.width + margin.across();
-        let (x, y) = (self.floats).place(
+        let (x, y) = self.floats.place(
             side,
             width,
             from,
             (self.x, self.x + inner.width),
             inner.is_rtl(),
         );
+        let height = answer.fragment.size.height + margin.down();
         let float = FloatBox {
             side,
             left: x,
             right: x + width,
             top: y,
-            bottom: y + (size.height + margin.down()).or_zero(),
+            bottom: y + height.or_zero(),
         };
         self.floats.push(float);
         self.added.push(float);
         let y = y + margin.top - self.base();
-        self.put(inner, x - self.x + margin.left, y, margin, answer);
+        self.put_apart(inner, x - self.x + margin.left, y, margin, answer);
+    }
+}
+
+/// A floating box that has no place yet.
+pub(crate) struct Floating<'a> {
+    child: &'a LayoutBox,
+    side: Side,
+    margin: Sides,
+    answer: Answer,
+}
+
+impl Floating<'_> {
+    /// Its width with margins.
+    pub fn width(&self) -> Length {
+        self.answer.fragment.size.width + self.margin.across()
     }
 }
 

@@ -4,16 +4,19 @@
 #![no_main]
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_layout::{Change, Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, special, style_all};
 use otf_browser_style::{Impact, Origin, PageState, Rules, Style, StyleSheet};
 
 const PAGE: &str = "<body><div class=a>x<p class=b><b class=c>y<i class=a> z</i></b><img>\
     <div class=c><img class=b><div></div></div></div><p class='b c'><span class=a></span><br>";
+
+static FONTS: LazyLock<Fonts> = LazyLock::new(Fonts::bundled);
 
 fn styles(document: &Document, css: &str) -> Option<HashMap<NodeId, Style>> {
     let font = FontSizes::assumed(16.0);
@@ -49,11 +52,13 @@ fn describe(layout: &Layout, fragment: &Fragment) -> Vec<String> {
             border,
             padding,
             children,
+            baselines,
+            text,
             ..
         } = fragment;
         let places: Vec<_> = children.iter().map(|c| (c.at, c.margin)).collect();
         out.push(format!(
-            "{node:?} {size:?} {border:?} {padding:?} {places:?}"
+            "{node:?} {size:?} {border:?} {padding:?} {places:?} {baselines:?} {text:?}"
         ));
         rest.extend(children.iter().map(|child| &*child.fragment));
     }
@@ -92,7 +97,7 @@ fuzz_target!(|bytes: &[u8]| {
         special: &special,
     };
     let mut layout = Layout::new(&source).unwrap();
-    let _ = layout.run(window, 100_000);
+    let _ = layout.run(window, &*FONTS, 100_000);
 
     let source = Source {
         document: &document,
@@ -110,8 +115,8 @@ fuzz_target!(|bytes: &[u8]| {
     layout.change(&source, &changes).unwrap();
     let mut fresh = Layout::new(&source).unwrap();
     // The one that has kept answers needs no more work.
-    if let Ok(expected) = fresh.run(window, 100_000) {
-        let updated = layout.run(window, 100_000).unwrap();
+    if let Ok(expected) = fresh.run(window, &*FONTS, 100_000) {
+        let updated = layout.run(window, &*FONTS, 100_000).unwrap();
         assert_eq!(describe(&layout, &updated), describe(&fresh, &expected));
     }
 });

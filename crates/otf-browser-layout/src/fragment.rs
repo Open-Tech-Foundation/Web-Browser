@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use crate::{BoxId, Point, Sides, Size};
+use crate::text::Run;
+use crate::{BoxId, Length, Point, Sides, Size};
 
 /// A box, or a part of one, laid out.
 ///
@@ -15,8 +16,28 @@ pub struct Fragment {
     pub border: Sides,
     /// Its padding.
     pub padding: Sides,
-    /// What is in it, in the order of the document.
+    /// The baselines of its first and its last line, from its top.
+    pub baselines: Option<(Length, Length)>,
+    /// The text, if it is a part of a line, with places from its own corner.
+    pub text: Option<Run>,
+    /// What is in it, in the order of the document. In a line, inline boxes come before
+    /// what is in them, and are not around it.
     pub children: Vec<Placed>,
+}
+
+impl Fragment {
+    /// One with nothing in it.
+    pub(crate) fn new(source: BoxId, size: Size) -> Self {
+        Self {
+            source,
+            size,
+            border: Sides::default(),
+            padding: Sides::default(),
+            baselines: None,
+            text: None,
+            children: Vec::new(),
+        }
+    }
 }
 
 /// A fragment in another.

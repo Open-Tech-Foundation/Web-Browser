@@ -1,0 +1,252 @@
+//! Lines of text, with the fonts that come with the browser.
+//!
+//! Boxes of a known size stand in for words where the place matters. Text of 16 pixels in
+//! lines of 20 has its baseline 16.203125 below the top of the line.
+
+#![forbid(unsafe_code)]
+#![allow(
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    reason = "for tests"
+)]
+
+mod common;
+
+use common::{Laid, lay_out};
+use otf_browser_layout::LimitReached;
+
+const STYLE: &str = "<!DOCTYPE html><style>
+    body { margin: 0; line-height: 20px }
+    p { margin: 0; width: 100px }
+    i { display: inline-block; width: 40px; height: 10px }
+</style>";
+
+#[track_caller]
+fn check(html: &str, expected: &[&str]) {
+    let laid = Laid::new(&format!("{STYLE}{html}"));
+    let found: Vec<String> = expected
+        .iter()
+        .map(|line| laid.show(line.split(':').next().unwrap_or_default()))
+        .collect();
+    assert_eq!(found, expected, "{html}");
+}
+
+#[test]
+fn lines_break_where_there_is_no_more_room() {
+    check(
+        "<p id=p><i id=a></i> <i id=b></i> <i id=c></i>",
+        &[
+            "p: 0 0 100 40",
+            "a: 0 6.203125 40 10",
+            "c: 0 26.203125 40 10",
+        ],
+    );
+    check("<p id=p>a<br>b<br>", &["p: 0 0 100 40"]);
+    check("<p id=p><br><br>", &["p: 0 0 100 40"]);
+    check(
+        "<p id=p style='white-space:nowrap'>some words that go on",
+        &["p: 0 0 100 20"],
+    );
+    check(
+        "<p id=p style='white-space:pre'>a\nb\n\nc",
+        &["p: 0 0 100 80"],
+    );
+    check("<p id=p style='width:0'>one two three", &["p: 0 0 0 60"]);
+    // Only spaces make no line.
+    check("<p id=p> <span> </span> ", &["p: 0 0 100 0"]);
+}
+
+#[test]
+fn lines_are_aligned() {
+    let cases = [
+        ("", 0),
+        ("text-align:center", 30),
+        ("text-align:right", 60),
+        ("text-align:end", 60),
+        ("direction:rtl", 60),
+        ("direction:rtl;text-align:end", 0),
+        ("text-indent:15px", 15),
+        ("text-indent:10%;direction:rtl", 50),
+    ];
+    for (style, x) in cases {
+        check(
+            &format!("<p style='{style}'><i id=a></i>"),
+            &[&format!("a: {x} 6.203125 40 10")],
+        );
+    }
+}
+
+#[test]
+fn floating_boxes_in_a_line() {
+    // Beside the line that it is in, also before what comes first.
+    check(
+        "<p id=p><i id=a></i><b id=f style='float:left;width:30px;height:30px'></b><i id=b></i>",
+        &[
+            "p: 0 0 100 40",
+            "f: 0 0 30 30",
+            "a: 30 6.203125 40 10",
+            "b: 30 26.203125 40 10",
+        ],
+    );
+    // Also where the line ends, but not after a break.
+    check(
+        "<p id=p><i></i><i></i> <b id=f style='float:right;width:9px;height:5px'></b><i></i>",
+        &["p: 0 0 100 40", "f: 91 0 9 5"],
+    );
+    check(
+        "<p id=p><i></i><br><b id=f style='float:right;width:9px;height:5px'></b><i></i>",
+        &["p: 0 0 100 40", "f: 91 20 9 5"],
+    );
+    // An inline box that began in an earlier line takes no more room in this one.
+    check(
+        "<p id=p><span style='padding-left:40px'><i></i><br><i id=a></i>\
+         <b id=f style='float:left;width:50px;height:5px'></b></span>",
+        &["f: 0 20 50 5", "a: 50 26.203125 40 10"],
+    );
+    // Below it, if there is no room left.
+    check(
+        "<p id=p><i></i><i id=a></i><b id=f style='float:right;width:30px;height:5px'></b><i></i>",
+        &["p: 0 0 100 40", "f: 70 20 30 5", "a: 40 6.203125 40 10"],
+    );
+    // A line goes on below what leaves too little room.
+    check(
+        "<p id=p><b style='float:left;width:70px;height:33px'></b><i id=a></i>",
+        &["p: 0 0 100 53", "a: 0 39.203125 40 10"],
+    );
+    // After the last break it is below the text.
+    check(
+        "<p id=p>a<br><b id=f style='float:left;width:30px;height:5px'></b>",
+        &["p: 0 0 100 20", "f: 0 20 30 5"],
+    );
+}
+
+#[test]
+fn inline_boxes_have_edges() {
+    check(
+        "<p id=p><span id=s style='padding:3px 5px;border:1px solid;margin:50px 2px'><i id=a></i></span>",
+        &["p: 0 0 100 20", "a: 8 6.203125 40 10"],
+    );
+    let laid = Laid::new(&format!(
+        "{STYLE}<p><span id=s style='padding:3px 5px;border:1px solid'><i></i></span>"
+    ));
+    // As high as the font, whatever the line height, and its edges.
+    assert_eq!(laid.show("s"), "s: 0 -4.90625 52 29.796875");
+}
+
+#[test]
+fn boxes_are_aligned_in_the_line() {
+    let page = |align: &str| {
+        format!(
+            "<p id=p><i id=a style='vertical-align:{align}'></i>\
+             <i style='height:60px'></i>"
+        )
+    };
+    // The large one reaches 60 up from the baseline, and the text 3.796875 below it.
+    for (align, y) in [
+        ("baseline", "50"),
+        ("top", "0"),
+        ("bottom", "53.796875"),
+        ("5px", "45"),
+        ("-3px", "53"),
+        ("50%", "40"),
+    ] {
+        check(
+            &page(align),
+            &["p: 0 0 100 63.796875", &format!("a: 0 {y} 40 10")],
+        );
+    }
+    // The baseline of a box with lines is that of its last one.
+    check(
+        "<p><i id=a style='height:auto'>a<br>b</i><i id=b></i>",
+        &["a: 0 0 40 40", "b: 40 26.203125 40 10"],
+    );
+    // Not if it clips them.
+    check(
+        "<p><i id=a style='height:auto;overflow:hidden'>a<br>b</i><i id=b></i>",
+        &["a: 0 0 40 40", "b: 40 30 40 10"],
+    );
+}
+
+#[test]
+fn an_inline_box_makes_its_line_higher() {
+    let html = "<p id=p><span style='line-height:50px'><i id=a></i></span>";
+    check(html, &["p: 0 0 100 50"]);
+    check(
+        "<p id=p>a<span style='line-height:50px'></span>",
+        &["p: 0 0 100 50"],
+    );
+}
+
+#[test]
+fn boxes_shrink_to_their_lines() {
+    let width = |html: &str| {
+        let page = format!("{STYLE}<div id=t style='float:left'>{html}</div>");
+        Laid::new(&page).size("t").0
+    };
+    let word = width("words");
+    assert!(word > 30.0 && word < 60.0);
+    assert_eq!(width(" words "), word);
+    assert_eq!(width("a<br>words<br>a"), word);
+    assert_eq!(width("<i></i>words"), word + 40.0);
+    assert_eq!(
+        width("<span style='padding:0 5px'>words</span>"),
+        word + 10.0
+    );
+    // A floating box stands beside its own line only.
+    let float = "<b style='float:left;width:10px;height:1px'></b>";
+    assert_eq!(width(&format!("words{float}<br>a")), word + 10.0);
+    assert_eq!(width(&format!("a{float}<br>words")), word);
+    // The longest word.
+    let least = format!("{STYLE}<div id=t style='width:min-content'>a words a</div>");
+    assert_eq!(Laid::new(&least).size("t"), (word, 60.0));
+}
+
+#[test]
+fn lines_keep_margins_apart() {
+    check(
+        "<div id=d style='margin-top:10px'><p id=p style='margin:20px 0'>a</p></div>",
+        &["d: 0 20 800 20", "p: 0 20 100 20"],
+    );
+    check(
+        "<div id=d>a<p id=p style='margin:20px 0'>b</p>c</div>",
+        &["d: 0 0 800 100", "p: 0 40 100 20"],
+    );
+}
+
+#[test]
+fn text_has_glyphs() {
+    let laid = Laid::new(&format!("{STYLE}<p id=p>AV <b>c"));
+    let fragment = laid.fragment_of("p");
+    let runs: Vec<_> = (fragment.children.iter())
+        .filter_map(|child| child.fragment.text.as_ref())
+        .collect();
+    let bytes: Vec<Vec<usize>> = (runs.iter())
+        .map(|run| run.glyphs.iter().map(|glyph| glyph.byte).collect())
+        .collect();
+    assert_eq!(bytes, [vec![0, 1, 2], vec![3]]);
+    assert!(
+        runs.iter()
+            .all(|run| run.glyphs.iter().all(|glyph| glyph.id != 0))
+    );
+}
+
+#[test]
+fn a_page_with_much_text_stops() {
+    // Each of the floating boxes would have the long line tried again.
+    let float = "<b style='float:left;width:1px;height:1px'></b>";
+    let html = format!(
+        "{STYLE}<p style='white-space:nowrap;width:9999px'>a{}{}",
+        float.repeat(2_000),
+        "a ".repeat(50_000)
+    );
+    assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));
+    // Empty boxes in a long line, and deep ones in many lines.
+    let empty = "a <u></u>".repeat(20_000);
+    let html = format!("{STYLE}<p style='white-space:nowrap'>{empty}");
+    assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));
+    let deep = "<u>".repeat(500);
+    let html = format!("{STYLE}<p>{deep}{}", "a<br>".repeat(5_000));
+    assert!(matches!(lay_out(&html, 1_000_000), Err(LimitReached::Work)));
+    let words = format!("{STYLE}<p id=p>{}", "words ".repeat(20_000));
+    assert!(lay_out(&words, 2_000_000).is_ok());
+}

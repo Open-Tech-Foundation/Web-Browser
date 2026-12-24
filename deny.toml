@@ -9,7 +9,9 @@ ignore = []
 # A licence is added here when a dependency first brings it.
 version = 2
 confidence-threshold = 0.9
-allow = ["AGPL-3.0-only"]
+allow = ["AGPL-3.0-only", "Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
+# The licence of the fonts themselves, which leaves everything around them alone.
+exceptions = [{ allow = ["OFL-1.1"], crate = "otf-fonts-bundled" }]
 private = { ignore = false }
 
 [bans]
@@ -28,6 +30,52 @@ allow = [
     "otf-browser-os",
     "otf-browser-page",
     "otf-browser-style",
+    # OTF Fonts (D6).
+    "otf-fonts-bundled",
+    "otf-fonts-core",
+    "otf-fonts-layout",
+    "otf-fonts-shape",
+    # What Fonts needs (D37).
+    "bitflags",
+    "bytemuck",
+    "bytemuck_derive",
+    "displaydoc",
+    "foldhash",
+    "font-types",
+    "harfrust",
+    "icu_collections",
+    "icu_locale_core",
+    "icu_locale_fallback",
+    "icu_locale_fallback_data",
+    "icu_properties",
+    "icu_properties_data",
+    "icu_provider",
+    "icu_segmenter",
+    "icu_segmenter_data",
+    "litemap",
+    "once_cell",
+    "potential_utf",
+    "proc-macro2",
+    "quote",
+    "read-fonts",
+    "skrifa",
+    "smallvec",
+    "stable_deref_trait",
+    "syn",
+    "synstructure",
+    "tinystr",
+    "unicode-bidi",
+    "unicode-ident",
+    "utf8_iter",
+    "utf_types",
+    "writeable",
+    "yoke",
+    "yoke-derive",
+    "zerofrom",
+    "zerofrom-derive",
+    "zerotrie",
+    "zerovec",
+    "zerovec-derive",
 ]
 
 [sources]

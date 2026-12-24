@@ -8,6 +8,7 @@ use otf_browser_style::values::{
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
 use crate::boxes::{BoxTree, Content, Item, LayoutBox, Lines, is_apart};
+use crate::text::OBJECT;
 use crate::{BoxId, LimitReached, Source, Special, white_space};
 
 /// How many boxes a page may have.
@@ -316,7 +317,7 @@ impl Content {
 impl Lines {
     fn boxes(&self) -> impl Iterator<Item = BoxId> + '_ {
         self.items.iter().filter_map(|item| match item {
-            Item::Atom(id) | Item::Apart(id) => Some(*id),
+            Item::Atom { id, .. } | Item::Apart(id) => Some(*id),
             _ => None,
         })
     }
@@ -388,7 +389,8 @@ impl Builder<'_, '_> {
             Some(Special::LineBreak) => {
                 if let Some(open) = self.open.last_mut() {
                     let id = open.owners.last().map_or(open.id, |(id, _)| *id);
-                    open.lines.items.push(Item::Break(id));
+                    let range = open.lines.mark('\n');
+                    open.lines.items.push(Item::Break { id, range });
                     open.after_space = true;
                 }
                 Ok(None)
@@ -498,7 +500,8 @@ impl Builder<'_, '_> {
                 open.blocks.push(id);
             }
         } else if let Some(open) = self.open.last_mut() {
-            open.lines.items.push(Item::Atom(id));
+            let range = open.lines.mark(OBJECT);
+            open.lines.items.push(Item::Atom { id, range });
             open.after_space = false;
         }
         Ok(())
@@ -572,34 +575,36 @@ impl Builder<'_, '_> {
         Ok(())
     }
 
+    /// Whether an inline box has a margin, border or padding on one side.
+    fn has_edge(&self, id: BoxId, is_start: bool) -> bool {
+        let Some(inline) = self.tree.get(id) else {
+            return false;
+        };
+        let Computed {
+            boxes,
+            border,
+            direction,
+            ..
+        } = &inline.style;
+        let is_left = is_start == (direction.direction == TextDirection::Ltr);
+        let (margin, border, padding) = if is_left {
+            (&boxes.margin_left, border.left_width, &boxes.padding_left)
+        } else {
+            (
+                &boxes.margin_right,
+                border.right_width,
+                &boxes.padding_right,
+            )
+        };
+        *margin != AutoLength::ZERO || border.0 != 0.0 || *padding != LengthPercentage::ZERO
+    }
+
     /// CSS 2 §9.4.2: whether there is anything in it that makes a line.
     fn has_lines(&self, lines: &Lines) -> bool {
-        let has_edge = |id: BoxId, is_start: bool| {
-            let Some(inline) = self.tree.get(id) else {
-                return false;
-            };
-            let Computed {
-                boxes,
-                border,
-                direction,
-                ..
-            } = &inline.style;
-            let is_left = is_start == (direction.direction == TextDirection::Ltr);
-            let (margin, border, padding) = if is_left {
-                (&boxes.margin_left, border.left_width, &boxes.padding_left)
-            } else {
-                (
-                    &boxes.margin_right,
-                    border.right_width,
-                    &boxes.padding_right,
-                )
-            };
-            *margin != AutoLength::ZERO || border.0 != 0.0 || *padding != LengthPercentage::ZERO
-        };
         lines.items.iter().any(|item| match item {
-            Item::Text { .. } | Item::Atom(_) | Item::Break(_) => true,
-            Item::Open { id, is_first } => *is_first && has_edge(*id, true),
-            Item::Close { id, is_last } => *is_last && has_edge(*id, false),
+            Item::Text { .. } | Item::Atom { .. } | Item::Break { .. } => true,
+            Item::Open { id, is_first } => *is_first && self.has_edge(*id, true),
+            Item::Close { id, is_last } => *is_last && self.has_edge(*id, false),
             Item::Apart(_) => false,
         })
     }

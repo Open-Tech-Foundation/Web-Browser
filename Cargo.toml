@@ -34,6 +34,11 @@ otf-browser-dom = { path = "crates/otf-browser-dom" }
 otf-browser-html = { path = "crates/otf-browser-html" }
 otf-browser-layout = { path = "crates/otf-browser-layout" }
 otf-browser-style = { path = "crates/otf-browser-style" }
+# Fonts (D6), and the outside crates that it needs (D37).
+otf-fonts-bundled = "0.9.1"
+otf-fonts-core = "0.9.1"
+otf-fonts-layout = "0.9.1"
+otf-fonts-shape = "0.9.1"
 
 [workspace.lints.rust]
 missing_docs = "deny"
@@ -64,4 +69,11 @@ allow_attributes_without_reason = "deny"
 
 # A wrong size must stop the process, not wrap around.
 [profile.release]
+overflow-checks = true
+
+# Shaping text without optimisation takes most of the time of the tests. Checks for
+# overflow stay on.
+[profile.dev.package."*"]
+opt-level = 2
+debug-assertions = true
 overflow-checks = true

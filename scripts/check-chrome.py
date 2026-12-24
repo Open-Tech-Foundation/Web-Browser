@@ -7,10 +7,13 @@ SHOW says how many different ones to show (5). Those are first made smaller for 
 as long as they still differ.
 
 Needs Chrome or Chromium, or CHROME set to one, so CI does not run it. Every case is a
-few boxes inside each other in a window of its own size. The same seed gives the same
-cases. Chrome only opens a file written here, with an empty profile and no network.
+few boxes inside each other in a window of its own size, half of them with text. The
+same seed gives the same cases. Chrome only opens a file written here, with an empty
+profile and no network, and has the font that comes with our browser.
 """
+import base64
 import html
+import json
 import os
 import random
 import re
@@ -27,6 +30,10 @@ SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 # Both use 1/64 of a pixel, but Chrome cuts off where we round, and percentages and
 # ratios of that make it more.
 CLOSE = 0.3
+# Chrome makes the ascent and descent of a font whole pixels. In these sizes of Noto Sans
+# they nearly are, but every line can add some of the difference.
+CLOSE_WITH_TEXT = 1.0
+TEXT_SIZES = ["17px", "27px"]
 
 LENGTHS = ["0", "5px", "10px", "17px", "40px", "120px", "300px", "10%", "50%", "100%", "150%",
            "calc(50% - 20px)"]
@@ -58,17 +65,72 @@ WEIGHTS = [8 if name.startswith("margin") else 4 if "height" in name or "width" 
            for name in PROPERTIES]
 
 
-def boxes(rng, ids, depth):
+WORDS = ("a I to of the and word there letters something, beside- floating "
+         "incomprehensibilities AV. (we) 1,000").split()
+INLINE = {
+    "margin-left": ["5px", "-5px", "20px"], "margin-right": ["5px", "20px"],
+    "padding-left": ["3px", "30px"], "padding-right": ["3px", "10px"],
+    "padding-top": ["4px"], "border-left": ["2px solid"], "border-right": ["7px solid"],
+    "font-size": TEXT_SIZES,
+    "line-height": ["10px", "40px", "2"],
+    "vertical-align": ["super", "sub", "middle", "top", "bottom", "text-top", "text-bottom",
+                       "5px", "-10px", "50%"],
+    "letter-spacing": ["2px", "-1px"],
+}
+IN_BLOCK = {
+    "text-align": ["left", "right", "center", "justify", "end"],
+    "text-indent": ["20px", "-10px", "10%"],
+    "line-height": ["10px", "30px", "1.5", "normal"],
+    "font-size": TEXT_SIZES,
+    "white-space": ["nowrap", "pre", "pre-wrap", "pre-line"],
+    "overflow-wrap": ["anywhere", "break-word"],
+    "word-break": ["break-all"],
+}
+
+
+def some(rng, properties, count):
+    chosen = rng.sample(sorted(properties), rng.randrange(count))
+    return [f"{p}:{rng.choice(properties[p])}" for p in sorted(chosen)]
+
+
+def line(rng, ids, depth=0):
+    """Text, with other things in it."""
+    out = []
+    for _ in range(rng.randrange(1, 6)):
+        kind = rng.random()
+        if kind < 0.5 or depth > 2:
+            words = " ".join(rng.choices(WORDS, k=rng.randrange(1, 12)))
+            out.append(rng.choice(["", " "]) + words + rng.choice(["", " ", "\n"]))
+        elif kind < 0.55:
+            out.append("<br>")
+        elif kind < 0.8:
+            style = ";".join(some(rng, INLINE, 3))
+            inside = line(rng, ids, depth + 1) if rng.random() < 0.9 else ""
+            out.append(f'<span id=b{next(ids)} style="{style}">{inside}</span>')
+        else:
+            how = rng.choice(["display:inline-block", "float:left", "float:right"])
+            style = ";".join([how, *some(rng, PROPERTIES | INLINE, 3)])
+            style = re.sub(r"(;display|;float|;clear|;aspect-ratio):[^;]*", "", style)
+            inside = line(rng, ids, depth + 2) if rng.random() < 0.6 else ""
+            out.append(f'<div id=b{next(ids)} style="{style}">{inside}</div>')
+    return "".join(out)
+
+
+def boxes(rng, ids, depth, has_text):
     out = []
     for _ in range(rng.choice([1, 1, 2, 3]) if depth else 3):
         name = f"b{next(ids)}"
         chosen = set(rng.choices(list(PROPERTIES), WEIGHTS, k=rng.randrange(5)))
         style = ";".join(f"{p}:{rng.choice(PROPERTIES[p])}" for p in sorted(chosen))
+        if has_text and rng.random() < 0.5:
+            style = ";".join([*filter(None, [style]), *some(rng, IN_BLOCK, 3)])
+            out.append(f'<div id={name} style="{style}">{line(rng, ids)}</div>')
+            continue
         if rng.random() < 0.08:
             size = f"width={rng.choice([10, 60, 200])} height={rng.choice([10, 50])}"
             out.append(f'<canvas id={name} {size} style="display:block;{style}"></canvas>')
             continue
-        inside = boxes(rng, ids, depth + 1) if depth < 4 and rng.random() < 0.6 else ""
+        inside = boxes(rng, ids, depth + 1, has_text) if depth < 4 and rng.random() < 0.6 else ""
         out.append(f'<div id={name} style="{style}">{inside}</div>')
     return "".join(out)
 
@@ -78,8 +140,22 @@ def make(rng):
     if rng.random() < 0.3:
         body += ";height:100%"
     page = rng.choice(["", "", "height:100%", "direction:rtl"])
+    has_text = rng.random() < 0.5
+    if has_text:
+        page = f"{page + ';' if page else ''}{TEXT}"
     return (f'<!DOCTYPE html><html style="{page}"><body id=body style="{body}">'
-            f"{boxes(rng, iter(range(1000)), 0)}</body></html>")
+            f"{boxes(rng, iter(range(1000)), 0, has_text)}</body></html>")
+
+
+TEXT = "font:17px/24px noto"
+
+
+def font():
+    """The font that comes with our browser, where Cargo has it."""
+    out = subprocess.run(["cargo", "metadata", "--format-version=1", "--locked"], cwd=ROOT,
+                         check=True, stdout=subprocess.PIPE).stdout
+    found = [p for p in json.loads(out)["packages"] if p["name"] == "otf-fonts-bundled"]
+    return Path(found[0]["manifest_path"]).parent / "fonts/NotoSans-Regular.ttf"
 
 
 def ours(pages):
@@ -101,6 +177,15 @@ def read(line):
 
 SCRIPT = """
 const out = [];
+const frames = [...document.querySelectorAll('iframe')];
+await Promise.all(frames.map(async (frame) => {
+  const inside = frame.contentDocument;
+  if (!inside.documentElement.style.fontFamily) return;
+  const face = new frame.contentWindow.FontFace('noto', bytes);
+  inside.fonts.add(await face.load());
+  // Exact widths of letters, as in print.
+  inside.documentElement.style.textRendering = 'geometricPrecision';
+}));
 for (const frame of document.querySelectorAll('iframe')) {
   const found = [];
   for (const e of frame.contentDocument.querySelectorAll('[id]')) {
@@ -118,11 +203,13 @@ document.body.append(pre);
 
 
 def chrome(program, pages):
+    data = base64.b64encode(FONT.read_bytes()).decode()
     frames = "".join(
         f'<iframe style="width:800px;height:600px;border:0" srcdoc="{html.escape(p)}"></iframe>'
         for p in pages)
-    page = (f"<!DOCTYPE html><body>{frames}<script>addEventListener('load', () => {{{SCRIPT}}})"
-            "</script>")
+    page = (f"<!DOCTYPE html><body>{frames}<script>const bytes = "
+            f"Uint8Array.from(atob('{data}'), (c) => c.charCodeAt(0));"
+            f"addEventListener('load', async () => {{{SCRIPT}}})</script>")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "cases.html"
         path.write_text(page, encoding="utf-8")
@@ -139,17 +226,22 @@ def chrome(program, pages):
     return [read(html.unescape(line)) for line in text[1].split("\n")]
 
 
-def differs(a, b):
+def differs(page, a, b):
+    close = CLOSE_WITH_TEXT if TEXT in page else CLOSE
+    # An empty inline element has a place in Chrome for scripts, but often no size.
+    if TEXT in page:
+        b = {name: place for name, place in b.items() if any(place[2:])}
+        a = {name: place for name, place in a.items() if name in b or place[2] and place[3]}
     return a.keys() != b.keys() or any(
-        abs(x - y) > CLOSE for name in a for x, y in zip(a[name], b[name]))
+        abs(x - y) > close for name in a for x, y in zip(a[name], b[name]))
 
 
 def smaller(page):
     """The page without one box, without the box around others, or without a property."""
     out = []
-    for tag in re.finditer(r"<(div|canvas) id=b\d+ [^>]*>", page):
+    for tag in re.finditer(r"<(div|canvas|span) id=b\d+ [^>]*>", page):
         depth, end = 0, tag.end()
-        for other in re.finditer(r"<(/?)(?:div|canvas)[ >]", page[tag.start():]):
+        for other in re.finditer(r"<(/?)(?:div|canvas|span)[ >]", page[tag.start():]):
             depth += -1 if other[1] else 1
             if not depth:
                 end = tag.start() + other.start()
@@ -160,10 +252,12 @@ def smaller(page):
     for style in re.finditer(r'style="([^"]+)"', page):
         parts = [part for part in style[1].split(";") if part]
         for i in range(len(parts)):
-            if parts[i] == "display:block":
+            if parts[i] in ("display:block", TEXT):
                 continue
             rest = ";".join(parts[:i] + parts[i + 1:])
             out.append(page[:style.start(1)] + rest + page[style.end(1):])
+    for word in re.finditer(r"(?<=[>\s])([^\s<>=\";]+\s?)(?=[^<>]*<)|<br>", page):
+        out.append(page[:word.start()] + page[word.end():])
     return out
 
 
@@ -175,11 +269,14 @@ def reduced(program, cases):
         pages = [page for _, page in tries]
         found = {}
         for (i, page), a, b in zip(tries, ours(pages), chrome(program, pages)):
-            if differs(a, b) and (i not in found or len(page) < len(found[i][0])):
+            if differs(page, a, b) and (i not in found or len(page) < len(found[i][0])):
                 found[i] = (page, a, b)
         done += [case for i, case in enumerate(cases) if i not in found]
         cases = list(found.values())
     return done + cases
+
+
+FONT = font()
 
 
 def main():
@@ -195,15 +292,18 @@ def main():
         theirs += chrome(program, pages[at:at + 500])
     if not len(mine) == len(theirs) == CASES:
         sys.exit("some cases have no answer")
-    bad = [case for case in zip(pages, mine, theirs) if differs(*case[1:])]
+    bad = [case for case in zip(pages, mine, theirs) if differs(*case)]
     # The shortest ones say the most.
     bad.sort(key=lambda case: len(case[0]))
     for page, a, b in reduced(program, bad[:int(os.environ.get("SHOW", 5))]):
         print(f"✗ {page}")
         for name in sorted(a.keys() | b.keys()):
-            if name not in a or name not in b or differs({name: a[name]}, {name: b[name]}):
+            if name not in a or name not in b or differs(page, {name: a[name]}, {name: b[name]}):
                 print(f"    {name}: ours {a.get(name)}, Chrome {b.get(name)}")
-    print(f"{CASES - len(bad)} of {CASES} pages are as in Chrome")
+    for what, is_text in [("without", False), ("with", True)]:
+        count = sum((TEXT in page) == is_text for page in pages)
+        same = count - sum((TEXT in page) == is_text for page, *_ in bad)
+        print(f"{same} of {count} pages {what} text are as in Chrome")
     sys.exit(bool(bad))
 
 

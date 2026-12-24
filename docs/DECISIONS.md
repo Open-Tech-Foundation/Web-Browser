@@ -238,10 +238,6 @@ they stand in the line, after the word, in the brackets that pages provide for t
 *Rejected:* leaving it out, which makes many Japanese pages hard to read; and stage 1,
 which has enough to do.
 
----
-
-## Proposed
-
 ## D37: The outside crates that Fonts needs
 2026-12-24. Text comes from Fonts ([D6](#d6-reuse-first-extract-if-needed-write-new-last)).
 With it come about 40 crates from outside OTF, which

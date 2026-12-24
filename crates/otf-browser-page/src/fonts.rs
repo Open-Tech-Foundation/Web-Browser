@@ -1,0 +1,232 @@
+//! Text for the layout, shaped and broken into lines by OTF Fonts.
+
+use std::sync::Arc;
+
+use otf_browser_layout::Length;
+use otf_browser_layout::text::{
+    Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextMeasure,
+};
+use otf_browser_style::Computed;
+use otf_browser_style::values::{
+    self, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode,
+};
+use otf_fonts_core::{Font, Tag, Variations};
+use otf_fonts_layout as set;
+use otf_fonts_shape::{Direction, Feature, ShapeOptions, Shaper};
+
+/// The least size that Fonts takes. Letters of size 0 get this one, and no room to speak
+/// of.
+const LEAST_SIZE: f32 = 1.0 / 1024.0;
+
+const NO_KERNING: &[Feature] = &[Feature::new(Tag::new(b"kern"), 0)];
+
+/// The fonts that a page has: so far those that come with the browser, whatever the page
+/// asks for.
+#[derive(Debug)]
+pub struct Fonts {
+    stack: Vec<Shaper>,
+}
+
+impl Fonts {
+    /// The fonts that come with the browser.
+    #[must_use]
+    pub fn bundled() -> Self {
+        let fonts = otf_fonts_bundled::FONTS.iter();
+        let stack = fonts.filter_map(|font| {
+            let font = Font::from_bytes(Arc::from(font.data), 0).ok()?;
+            Shaper::new(&font, &Variations::new()).ok()
+        });
+        Self {
+            stack: stack.collect(),
+        }
+    }
+
+    fn style(&self, style: &Computed) -> set::Style<'_> {
+        let size = size(style);
+        let spacing = style.text.letter_spacing.0.resolve(f64::from(size));
+        let features = match style.font.kerning {
+            FontKerning::None => NO_KERNING,
+            _ => &[],
+        };
+        set::Style::new(&self.stack, size)
+            .line_height(line_height(style))
+            .letter_spacing(narrow(spacing))
+            .features(features)
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Fonts has positions of 32 bits, which hold all of ours to 1/64 pixel up to 262,144"
+)]
+fn narrow(number: f64) -> f32 {
+    number as f32
+}
+
+fn size(style: &Computed) -> f32 {
+    narrow(style.font.size.0).max(LEAST_SIZE)
+}
+
+fn line_height(style: &Computed) -> set::LineHeight {
+    match style.font.line_height {
+        values::LineHeight::Normal => set::LineHeight::Normal,
+        values::LineHeight::Number(number) => set::LineHeight::Relative(narrow(number)),
+        values::LineHeight::Length(length) => set::LineHeight::Fixed(narrow(length)),
+    }
+}
+
+fn length(px: f32) -> Length {
+    Length::from_px(f64::from(px))
+}
+
+fn px(length: Length) -> f32 {
+    narrow(length.to_px())
+}
+
+impl TextMeasure for Fonts {
+    fn metrics(&self, style: &Computed) -> Metrics {
+        let first = self.stack.first();
+        let metrics = first.and_then(|shaper| shaper.font().metrics(size(style)).ok());
+        metrics.map_or_else(Metrics::default, |metrics| Metrics {
+            ascent: length(metrics.ascent),
+            descent: length(-metrics.descent),
+            x_height: length(metrics.x_height.unwrap_or(size(style) / 2.0)),
+            line: length(metrics.line_height()),
+        })
+    }
+
+    fn prepare<'a>(&'a self, paragraph: &Paragraph<'a>) -> Option<Box<dyn Prepared + 'a>> {
+        let block = paragraph.style;
+        let text = &block.text;
+        let spans: Vec<set::Span<'a>> = (paragraph.pieces.iter())
+            .map(|piece| {
+                let range = piece.range.clone();
+                match piece.kind {
+                    PieceKind::Text { style, raise } => {
+                        let shift = set::BaselineShift::Length(px(raise));
+                        set::Span::text(range, self.style(style).baseline_shift(shift))
+                    }
+                    PieceKind::Object {
+                        width,
+                        ascent,
+                        descent,
+                    } => set::Span::atom(range, set::Atom::new(px(width), px(ascent), px(descent))),
+                }
+            })
+            .collect();
+        let edge = |[margin, border, padding]: [Length; 3]| {
+            set::InlineEdge::new(px(margin), px(border), px(padding))
+        };
+        let boxes: Vec<set::InlineBox> = (paragraph.boxes.iter())
+            .map(|inline| {
+                set::InlineBox::new(inline.range.clone())
+                    .edges(edge(inline.start), edge(inline.end))
+            })
+            .collect();
+
+        let size = size(block);
+        let direction = match block.direction.direction {
+            TextDirection::Ltr => Direction::LeftToRight,
+            TextDirection::Rtl => Direction::RightToLeft,
+        };
+        let mut shape = ShapeOptions::new(size).direction(direction);
+        shape.max_len = MAX_TEXT;
+        let align = match text.align {
+            TextAlign::Start | TextAlign::MatchParent => set::Align::Start,
+            TextAlign::End => set::Align::End,
+            TextAlign::Left => set::Align::Left,
+            TextAlign::Right => set::Align::Right,
+            TextAlign::Center => set::Align::Center,
+            TextAlign::Justify => set::Align::Justify,
+        };
+        let (word_break, breaks_words) = match text.word_break {
+            values::WordBreak::Normal => (set::WordBreak::Normal, false),
+            values::WordBreak::BreakAll => (set::WordBreak::BreakAll, false),
+            values::WordBreak::KeepAll => (set::WordBreak::KeepAll, false),
+            values::WordBreak::BreakWord => (set::WordBreak::Normal, true),
+        };
+        let overflow_wrap = match text.overflow_wrap {
+            _ if breaks_words => set::OverflowWrap::Anywhere,
+            values::OverflowWrap::Normal => set::OverflowWrap::Normal,
+            values::OverflowWrap::BreakWord => set::OverflowWrap::BreakWord,
+            values::OverflowWrap::Anywhere => set::OverflowWrap::Anywhere,
+        };
+        let mut options = set::LayoutOptions::new(size)
+            .line_height(line_height(block))
+            .align(align)
+            .indent(px(paragraph.indent))
+            .word_break(word_break)
+            .overflow_wrap(overflow_wrap)
+            .shape(shape);
+        options.wrap = text.wrap == TextWrapMode::Wrap;
+        if let TabSize::Spaces(spaces) = text.tab_size {
+            options.tab_size = narrow(spaces);
+        }
+        let prepared =
+            set::Paragraph::new(paragraph.text, &self.style(block), &spans, &boxes, &options);
+        Some(Box::new(Shaped(prepared.ok()?)))
+    }
+}
+
+/// A paragraph with its text shaped.
+struct Shaped<'a>(set::Paragraph<'a>);
+
+impl Prepared for Shaped<'_> {
+    fn least_width(&self) -> Length {
+        let width = self.0.min_content_width();
+        width.map_or(Length::ZERO, |width| Length::to_hold(width.into()))
+    }
+
+    fn line(&self, at: usize, x: Length, width: Length) -> Option<Line> {
+        let options = set::LineOptions::new(px(width)).at(px(x), 0.0);
+        let laid = self.0.line(at, &options).ok()??;
+        let set::Line {
+            runs,
+            atoms,
+            boxes,
+            x,
+            width,
+            baseline,
+            height,
+            ..
+        } = laid.line;
+        let runs = runs.into_iter().filter_map(|run| {
+            let left = run.glyphs.iter().map(|g| g.x).reduce(f32::min)?;
+            let width: f32 = run.glyphs.iter().map(|g| g.advance).sum();
+            let glyphs = run.glyphs.iter().map(|glyph| Glyph {
+                id: glyph.id.to_u32(),
+                byte: usize::try_from(glyph.cluster).unwrap_or(usize::MAX),
+                x: length(glyph.x),
+                y: length(glyph.y),
+                advance: length(glyph.advance),
+            });
+            Some(Run {
+                piece: run.span?,
+                x: length(left),
+                width: length(width),
+                baseline: length(run.baseline),
+                font: u32::try_from(run.font).ok()?,
+                glyphs: glyphs.collect(),
+            })
+        });
+        Some(Line {
+            next: laid.next,
+            x: length(x),
+            width: Length::to_hold(width.into()),
+            height: length(height),
+            baseline: length(baseline),
+            runs: runs.collect(),
+            objects: atoms
+                .iter()
+                .map(|atom| (atom.span, length(atom.x)))
+                .collect(),
+            boxes: boxes
+                .iter()
+                .map(|fragment| {
+                    let border = fragment.border_box();
+                    (fragment.index, length(border.start), length(border.end))
+                })
+                .collect(),
+        })
+    }
+}

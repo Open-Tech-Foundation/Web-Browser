@@ -10,7 +10,7 @@ How the browser is checked. Which checks gate which milestone is in
 | **Web Platform Tests** | We follow the standards. A list names the tests that must pass, and only grows. The HTML tokeniser also runs the `html5lib` tests, CSS `css-parsing-tests`, and scripts test262 |
 | **Reference images** | Pages and the interface are drawn as approved, with the same bytes on every machine |
 | **Self-consistency** | After random changes to a page, incremental style and layout give the same result as starting again |
-| **Comparison with Chrome** | Random boxes go where Chrome puts them. `tsr chrome:check` needs Chrome, so it is run by hand and not in CI. A difference is a question, not yet a mistake: the standard decides. Known ones: some percentages of heights together with ratios, and `clear` below floats that have already ended |
+| **Comparison with Chrome** | Random boxes go where Chrome puts them. `tsr chrome:check` needs Chrome, so it is run by hand and not in CI. A difference is a question, not yet a mistake: the standard decides. Known ones: some percentages of heights together with ratios, and `clear` below floats that have already ended. Chrome also makes the ascent and descent of a font whole pixels, which adds up over many lines, and breaks before a hyphen with `word-break: break-all`. Most pages with text differ for now because of what [M6](PLAN.md#m6-layout) lists for Fonts |
 | **Fuzzing** | Every parser of outside bytes, and the message decoder. A panic, hang or passed limit is a failure |
 | **Hostile process** | A test process in the page sandbox tries to open files, sockets and processes, and must fail |
 | **Connection recorder** | The browser contacts no host the test did not ask for, from start to exit |

@@ -6,7 +6,7 @@ use otf_browser_style::values::{self, AutoLength, BoxSizing, LengthPercentage, O
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{Cx, Room, Widths, widths};
 use crate::floats::{Side, cleared};
-use crate::{BoxId, Length, Sides, replaced};
+use crate::{BoxId, Length, Sides, lines, replaced};
 
 /// The padding and borders of a box.
 #[derive(Clone, Copy, Debug, Default)]
@@ -346,6 +346,11 @@ impl Height {
 /// How wide what is in a box is, without its padding and borders.
 pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId) -> Widths {
     let mut all = Widths::default();
+    if let Some(source) = cx.boxes.get(id)
+        && let Some(lines) = lines::of(source)
+    {
+        return lines::widths(cx, source, lines).await;
+    }
     let Some(LayoutBox {
         content: Content::Blocks(blocks),
         style,
@@ -401,7 +406,7 @@ pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId) -> Widths {
 
 /// How wide a box makes the one around it, with its margins. Percentages are not known
 /// yet: they count as zero, or as `auto` for a width.
-async fn widths_outside(cx: &Cx<'_>, id: BoxId, source: &LayoutBox) -> Widths {
+pub(crate) async fn widths_outside(cx: &Cx<'_>, id: BoxId, source: &LayoutBox) -> Widths {
     let boxes = &source.style.boxes;
     let edges = Edges::new(source, Length::ZERO);
     let margin = margins(boxes, Length::ZERO).across();

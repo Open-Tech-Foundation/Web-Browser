@@ -10,14 +10,14 @@
 )]
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::{Document, NodeData, NodeId};
 use otf_browser_layout::{
     BoxTree, Fragment, Layout, Length, LimitReached, Natural, Size, Source, Special,
 };
-use otf_browser_page::{parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, special, style_all};
 use otf_browser_style::{Origin, PageState, Rules, Style, StyleSheet};
 
 /// The size of the window.
@@ -26,6 +26,12 @@ pub fn window() -> Size {
         width: Length::from_px(800.0),
         height: Length::from_px(600.0),
     }
+}
+
+/// The fonts that come with the browser.
+pub fn fonts() -> &'static Fonts {
+    static FONTS: LazyLock<Fonts> = LazyLock::new(Fonts::bundled);
+    &FONTS
 }
 
 /// The styles of a page, those in its `<style>` elements included.
@@ -96,7 +102,7 @@ pub fn lay_out(html: &str, work: u64) -> Result<Laid, LimitReached> {
         special: &|node| special_in_test(&document, node),
     };
     let mut layout = Layout::new(&source)?;
-    let fragment = layout.run(window(), work)?;
+    let fragment = layout.run(window(), fonts(), work)?;
     Ok(Laid {
         document,
         layout,
@@ -129,6 +135,10 @@ impl Laid {
             }
         }
         panic!("{id} has no box");
+    }
+
+    pub fn fragment_of(&self, id: &str) -> Arc<Fragment> {
+        self.find(id).2
     }
 
     pub fn show(&self, id: &str) -> String {
@@ -172,11 +182,13 @@ pub fn describe(fragment: &Fragment, boxes: &BoxTree) -> String {
             size,
             border,
             padding,
+            baselines,
+            text,
             ..
         } = fragment;
         let _ = writeln!(
             out,
-            "{:depth$}{node:?} {place} {size:?} {border:?} {padding:?}",
+            "{:depth$}{node:?} {place} {size:?} {border:?} {padding:?} {baselines:?} {text:?}",
             ""
         );
         for child in fragment.children.iter().rev() {

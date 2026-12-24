@@ -75,9 +75,19 @@ pub(crate) enum Content {
 /// What stands in lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Lines {
-    /// All the text, with white space collapsed.
+    /// All the text, with white space collapsed, and [`OBJECT`](crate::text::OBJECT) for
+    /// each `Atom`.
     pub text: String,
     pub items: Vec<Item>,
+}
+
+impl Lines {
+    /// Adds a character that stands for something, and gives its place.
+    pub(crate) fn mark(&mut self, character: char) -> Range<usize> {
+        let start = self.text.len();
+        self.text.push(character);
+        start..self.text.len()
+    }
 }
 
 /// One thing in a line.
@@ -90,18 +100,19 @@ pub(crate) enum Item {
     /// Text in the style of a box.
     Text { id: BoxId, range: Range<usize> },
     /// A box that stands in the line like a letter.
-    Atom(BoxId),
+    Atom { id: BoxId, range: Range<usize> },
     /// A floating or absolutely positioned box, whose place depends on the line.
     Apart(BoxId),
     /// The line ends here.
-    Break(BoxId),
+    Break { id: BoxId, range: Range<usize> },
 }
 
 impl Item {
     pub(crate) fn id(&self) -> BoxId {
         match self {
             Self::Open { id, .. } | Self::Close { id, .. } | Self::Text { id, .. } => *id,
-            Self::Atom(id) | Self::Apart(id) | Self::Break(id) => *id,
+            Self::Atom { id, .. } | Self::Break { id, .. } => *id,
+            Self::Apart(id) => *id,
         }
     }
 }

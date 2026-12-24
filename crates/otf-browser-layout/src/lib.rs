@@ -8,9 +8,9 @@
 //! room? Answers are kept, so that after a [`Change`] only what it affects is laid out
 //! again. The design is in `docs/ARCHITECTURE.md` §8.
 //!
-//! So far there are blocks, images, and floating boxes between them. Lines of text take no
-//! room yet, nor do floating boxes in them. Absolutely positioned boxes are left out, and
-//! flexboxes, grids and tables are laid out as blocks.
+//! So far there are blocks, lines of text, images and floating boxes. Absolutely
+//! positioned boxes are left out, and flexboxes, grids and tables are laid out as blocks.
+//! Shaping and measuring text is left to a [`TextMeasure`](text::TextMeasure).
 //!
 //! It knows no names of elements and no colours, and does no I/O.
 
@@ -23,8 +23,10 @@ mod engine;
 mod floats;
 mod fragment;
 mod length;
+mod lines;
 mod replaced;
 mod sizes;
+pub mod text;
 mod white_space;
 
 pub use boxes::{BoxId, BoxTree, LayoutBox, Natural, Source, Special};
