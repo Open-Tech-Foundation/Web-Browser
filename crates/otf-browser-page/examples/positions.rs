@@ -2,7 +2,8 @@
 //!
 //! Each line of the input is a page in hexadecimal, for a window of 800 by 600 pixels.
 //! Each line of the output has the place and size of each element with an ID, as
-//! `id x y width height`, with `;` between them.
+//! `id x y width height`, with `;` between them. If its content can be scrolled, the size
+//! of that follows for `id-inside`.
 
 #![forbid(unsafe_code)]
 
@@ -12,7 +13,8 @@ use std::io::{BufWriter, Write, stdin, stdout};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_layout::{Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{Fonts, parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
+use otf_browser_style::values::TextDirection;
 use otf_browser_style::{PageState, Rules, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -52,6 +54,7 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
     let source = Source {
         document: &document,
         style: &|node| styles.get(&node),
+        scrolls_window: scrolls_window(&document, |node| styles.get(&node)),
         // An image is as large as its picture says that it is.
         special: &|node| {
             let element = document.element(node)?;
@@ -89,6 +92,23 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
             for (side, (all, one)) in all.iter_mut().zip(part).enumerate() {
                 *all = if side < 2 { all.min(one) } else { all.max(one) };
             }
+        }
+        // What can be scrolled to counts like the box of another element.
+        let scrolls = layout.boxes().get(fragment.source);
+        let scrolls = scrolls.filter(|b| b.scrolls() && fragment.text.is_none());
+        if let Some((id, source)) = id.zip(scrolls) {
+            let Fragment {
+                size,
+                border,
+                reach,
+                ..
+            } = fragment;
+            let is_rtl = source.style.direction.direction == TextDirection::Rtl;
+            let across = if is_rtl { reach.left } else { reach.right };
+            let width = size.width - border.across() + across;
+            let height = size.height - border.down() + reach.bottom;
+            let inside = [0.0, 0.0, width.to_px(), height.to_px()];
+            found.insert(format!("{id}-inside"), inside);
         }
         for child in &fragment.children {
             rest.push((x + child.at.x, y + child.at.y, &child.fragment));

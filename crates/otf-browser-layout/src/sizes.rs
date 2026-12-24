@@ -285,6 +285,23 @@ fn definite_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> Option<Lengt
     Some(height.within(least, most))
 }
 
+/// The height with borders of a box that fills some room by itself, within its limits.
+/// There is none if it has a ratio and its width is given.
+pub(crate) fn stretched(
+    boxes: &BoxStyle,
+    room: &Room,
+    edges: &Edges,
+    fill: Length,
+) -> Option<Length> {
+    let has_width = !room.fits || !matches!(boxes.width, values::Size::Auto);
+    if has_width && Ratio::new(boxes).is_some() {
+        return None;
+    }
+    let least = height_of(&boxes.min_height, boxes, room, edges).unwrap_or(Length::ZERO);
+    let most = height_of(&boxes.max_height, boxes, room, edges).unwrap_or(Length::MAX);
+    Some(fill.within(least, most).max(edges.down()))
+}
+
 /// What is known of the height of a box before what is in it is laid out.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Height {

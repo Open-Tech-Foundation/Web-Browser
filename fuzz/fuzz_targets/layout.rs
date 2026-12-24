@@ -10,7 +10,7 @@ use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_layout::{Change, Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{Fonts, parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
 use otf_browser_style::{Impact, Origin, PageState, Rules, Style, StyleSheet};
 
 const PAGE: &str = "<body><div class=a>x<p class=b><b class=c>y<i class=a> z</i></b><img>\
@@ -54,11 +54,12 @@ fn describe(layout: &Layout, fragment: &Fragment) -> Vec<String> {
             children,
             baselines,
             text,
+            reach,
             ..
         } = fragment;
         let places: Vec<_> = children.iter().map(|c| (c.at, c.margin)).collect();
         out.push(format!(
-            "{node:?} {size:?} {border:?} {padding:?} {places:?} {baselines:?} {text:?}"
+            "{node:?} {size:?} {border:?} {padding:?} {places:?} {baselines:?} {reach:?} {text:?}"
         ));
         rest.extend(children.iter().map(|child| &*child.fragment));
     }
@@ -94,6 +95,7 @@ fuzz_target!(|bytes: &[u8]| {
     let source = Source {
         document: &document,
         style: &|node| old.get(&node),
+        scrolls_window: scrolls_window(&document, |node| old.get(&node)),
         special: &special,
     };
     let mut layout = Layout::new(&source).unwrap();
@@ -102,6 +104,7 @@ fuzz_target!(|bytes: &[u8]| {
     let source = Source {
         document: &document,
         style: &|node| new.get(&node),
+        scrolls_window: scrolls_window(&document, |node| new.get(&node)),
         special: &special,
     };
     let changes: Vec<Change> = document

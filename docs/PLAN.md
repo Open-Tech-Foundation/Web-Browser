@@ -160,7 +160,7 @@ The dedicated engine, in this order. Its design is in
   that differs inside a line; `word-spacing`
 - [ ] `vertical-align: top` and `bottom` for inline boxes, `text-align-last`, and
   `unicode-bidi`
-- [ ] Positioning, sticky, overflow and nested scrolling
+- [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [ ] Flexbox
 - [ ] Grid
 - [ ] Tables
@@ -175,6 +175,7 @@ ends in an error, not a crash or a hang.
 - [ ] Backgrounds, borders, gradients, shadows, transforms, opacity, stacking
 - [ ] Images: PNG, JPEG, WebP, AVIF, GIF, basic SVG, responsive sources
 - [ ] Web fonts; choose the bundled fonts (Q3)
+- [ ] Boxes that scroll inside others, and `sticky` boxes that follow
 - [ ] Redraw only what changed; smooth scrolling
 - [ ] Page size steps and margins
 - [ ] The fingerprint page

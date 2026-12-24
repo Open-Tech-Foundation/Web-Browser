@@ -8,8 +8,8 @@
 //! room? Answers are kept, so that after a [`Change`] only what it affects is laid out
 //! again. The design is in `docs/ARCHITECTURE.md` §8.
 //!
-//! So far there are blocks, lines of text, images and floating boxes. Absolutely
-//! positioned boxes are left out, and flexboxes, grids and tables are laid out as blocks.
+//! So far there are blocks, lines of text, images, and boxes that float or have a
+//! `position`. Flexboxes, grids and tables are laid out as blocks.
 //! Shaping and measuring text is left to a [`TextMeasure`](text::TextMeasure).
 //!
 //! It knows no names of elements and no colours, and does no I/O.
@@ -24,6 +24,7 @@ mod floats;
 mod fragment;
 mod length;
 mod lines;
+mod positioned;
 mod replaced;
 mod sizes;
 pub mod text;
@@ -34,6 +35,7 @@ pub use build::Change;
 pub use engine::Layout;
 pub use fragment::{Fragment, Placed};
 pub use length::{Length, Point, Sides, Size};
+pub use positioned::stick;
 
 use std::fmt;
 

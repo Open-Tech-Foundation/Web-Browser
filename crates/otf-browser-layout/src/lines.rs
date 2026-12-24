@@ -12,8 +12,9 @@ use otf_browser_style::{BoxStyle, Computed};
 
 use crate::block::{Flow, Inner};
 use crate::boxes::{Content, Item, LayoutBox, Lines};
-use crate::engine::{self, Cx, Room, Widths};
+use crate::engine::{self, Answer, Cx, Room, Widths};
 use crate::floats::{Side, cleared};
+use crate::positioned::{self, Waiting};
 use crate::sizes::{Edges, margins, widths_outside};
 use crate::text::{InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
@@ -31,6 +32,8 @@ struct Object {
     ascent: Length,
     /// Whether it is at the top or bottom of the line instead.
     edge: Option<Edge>,
+    /// The boxes in it that are laid out by one further out.
+    waiting: Arc<[Waiting]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,14 +50,25 @@ struct Text<'a> {
     boxes: Vec<InlinePart>,
     /// Inline boxes with nothing in them.
     empty: VecDeque<InlinePart>,
-    /// Floating boxes, and where they are in the text.
-    floats: VecDeque<(usize, BoxId)>,
+    /// Floating boxes, and where they are.
+    floats: VecDeque<Apart>,
+    /// The same for absolutely positioned ones.
+    waiting: VecDeque<Apart>,
     /// How long the text is.
     length: usize,
     /// Whether it ends with a line break, so that what follows is below its last line.
     ends_with_break: bool,
     /// How far the first line is moved in.
     indent: Length,
+}
+
+/// A box that is in no line, but has a place in the text.
+#[derive(Clone, Copy)]
+struct Apart {
+    id: BoxId,
+    byte: usize,
+    /// When it comes among the other things in the lines.
+    order: usize,
 }
 
 /// A piece of the text.
@@ -70,6 +84,9 @@ struct InlinePart {
     id: BoxId,
     range_start: usize,
     range_end: usize,
+    /// When it begins and ends among the other things in the lines.
+    opened: usize,
+    closed: usize,
     start: [Length; 3],
     end: [Length; 3],
     border: Sides,
@@ -166,13 +183,14 @@ impl<'a> Text<'a> {
             boxes: Vec::new(),
             empty: VecDeque::new(),
             floats: VecDeque::new(),
+            waiting: VecDeque::new(),
             length: lines.text.len(),
             ends_with_break: lines.text.ends_with('\n'),
             indent: Length::of(&source.style.text.indent.length, width),
         };
         let mut pieces: Vec<Piece<'a>> = Vec::new();
         let mut at = 0;
-        for item in &lines.items {
+        for (order, item) in lines.items.iter().enumerate() {
             let id = item.id();
             let Some(inner) = cx.boxes.get(id) else {
                 continue;
@@ -195,6 +213,8 @@ impl<'a> Text<'a> {
                         id,
                         range_start: at,
                         range_end: at,
+                        opened: order,
+                        closed: usize::MAX,
                         start: if *is_first { start } else { <_>::default() },
                         end: if is_rtl { left } else { right },
                         border: edges.border,
@@ -210,6 +230,7 @@ impl<'a> Text<'a> {
                     let part = open.pop().and_then(|(place, _)| text.boxes.get_mut(place));
                     if let Some(part) = part {
                         part.range_end = at;
+                        part.closed = order;
                         if !is_last {
                             part.end = <_>::default();
                         }
@@ -269,9 +290,16 @@ impl<'a> Text<'a> {
                     text.objects.push(object);
                 }
                 Item::Apart(_) => {
-                    if !inner.is_positioned() {
-                        text.floats.push_back((at, id));
-                    }
+                    let list = if inner.is_positioned() {
+                        &mut text.waiting
+                    } else {
+                        &mut text.floats
+                    };
+                    list.push_back(Apart {
+                        id,
+                        byte: at,
+                        order,
+                    });
                 }
             }
         }
@@ -307,8 +335,9 @@ impl<'a> Text<'a> {
         Some(text)
     }
 
-    /// How much of a line, which begins at a byte of the text, is before another.
-    fn width_before(&self, line: &Line, at: usize, byte: usize) -> Length {
+    /// How much of a line, which begins at a byte of the text, is before something else
+    /// in it.
+    fn width_before(&self, line: &Line, at: usize, byte: usize, order: usize) -> Length {
         let mut width = Length::ZERO;
         for glyph in line.runs.iter().flat_map(|run| &run.glyphs) {
             if glyph.byte < byte {
@@ -326,10 +355,10 @@ impl<'a> Text<'a> {
             let Some(part) = self.boxes.get(*place) else {
                 continue;
             };
-            if (at..byte).contains(&part.range_start) {
+            if part.range_start >= at && part.opened < order {
                 width += sum(part.start);
             }
-            if part.range_end <= byte {
+            if part.closed < order {
                 width += sum(part.end);
             }
         }
@@ -372,7 +401,9 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             fits: true,
             ..Room::default()
         };
-        let fragment = engine::lay_out(cx, *id, room).await.fragment;
+        let Answer {
+            fragment, waiting, ..
+        } = engine::lay_out(cx, *id, room).await;
         let height = fragment.size.height + margin.down();
         // §10.8.1: one that clips what is in it stands on its lower edge, as images do.
         let clips = !matches!(
@@ -387,6 +418,7 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             ascent: baseline.map_or(height, |(_, last)| margin.top + last),
             edge: None,
             fragment: Some(fragment),
+            waiting,
         });
     }
     objects
@@ -406,7 +438,7 @@ pub(crate) async fn add<'a>(
         cx.go_on().await;
         for item in &lines.items {
             if let Item::Apart(id) = item {
-                flow.add_float(cx, *id, inner).await;
+                add_apart(cx, *id, source, inner, flow).await;
             }
         }
         return;
@@ -420,7 +452,7 @@ pub(crate) async fn add<'a>(
             flow.add_float(cx, id, inner).await;
         }
         // Those at the start of the line do not depend on what is in it.
-        while let Some(&(byte, id)) = text.floats.front()
+        while let Some(&Apart { id, byte, .. }) = text.floats.front()
             && byte <= at
         {
             text.floats.pop_front();
@@ -458,7 +490,7 @@ pub(crate) async fn add<'a>(
             // One right where the line ends is still in it, if that is not at a break.
             let last = line.next.checked_sub(1);
             let breaks = last.and_then(|last| lines.text.as_bytes().get(last)) == Some(&b'\n');
-            while let Some(&(byte, id)) = text.floats.front()
+            while let Some(&Apart { id, byte, order }) = text.floats.front()
                 && (byte < line.next || byte == line.next && !breaks)
             {
                 text.floats.pop_front();
@@ -466,9 +498,9 @@ pub(crate) async fn add<'a>(
                     && let Some(float) = flow.ask_float(cx, id, inner).await
                 {
                     // Spaces at the end of a line take no room.
-                    let before = text.width_before(&line, at, byte).min(line.width);
+                    let before = text.width_before(&line, at, byte, order).min(line.width);
                     if before + indent + float.width() <= gap.width() {
-                        flow.place_float(float, y, inner);
+                        flow.place_float(cx, float, y, inner);
                         // The line has less room now.
                         gap = flow.gap(y, y, inner);
                         continue 'again;
@@ -481,6 +513,7 @@ pub(crate) async fn add<'a>(
         let top = y - flow.base();
         text.put(cx, &line, at, top, inner, flow);
         flow.end = top + line.height;
+        text.leave_waiting(cx, lines, &line, at, top, inner, flow);
         if line.next <= at {
             break;
         }
@@ -488,9 +521,18 @@ pub(crate) async fn add<'a>(
     }
     for id in later
         .into_iter()
-        .chain(text.floats.into_iter().map(|f| f.1))
+        .chain(text.floats.into_iter().map(|f| f.id))
+        .chain(text.waiting.into_iter().map(|f| f.id))
     {
-        flow.add_float(cx, id, inner).await;
+        add_apart(cx, id, source, inner, flow).await;
+    }
+}
+
+/// Adds a box that is in no line, where the last one ended.
+async fn add_apart(cx: &Cx<'_>, id: BoxId, source: &LayoutBox, inner: &Inner, flow: &mut Flow) {
+    match cx.boxes.get(id) {
+        Some(child) if child.is_positioned() => flow.wait(cx, id, child, source, inner),
+        _ => flow.add_float(cx, id, inner).await,
     }
 }
 
@@ -542,6 +584,48 @@ impl Text<'_> {
         line
     }
 
+    /// Notes the absolutely positioned boxes in a line that was just put.
+    #[allow(clippy::too_many_arguments, reason = "they all say where the line is")]
+    fn leave_waiting(
+        &mut self,
+        cx: &Cx<'_>,
+        lines: &Lines,
+        line: &Line,
+        at: usize,
+        top: Length,
+        inner: &Inner,
+        flow: &mut Flow,
+    ) {
+        let last = line.next.checked_sub(1);
+        let breaks = last.and_then(|last| lines.text.as_bytes().get(last)) == Some(&b'\n');
+        while let Some(&Apart { id, byte, order }) = self.waiting.front()
+            && (byte < line.next || byte == line.next && !breaks)
+            && !cx.is_over()
+        {
+            self.waiting.pop_front();
+            let Some(child) = cx.boxes.get(id) else {
+                continue;
+            };
+            let is_rtl = inner.is_rtl();
+            let place = if child.style.was_inline {
+                cx.charge(line.next.saturating_sub(at));
+                cx.charge(line.boxes.len());
+                let before = self.width_before(line, at, byte, order).min(line.width);
+                let x = if is_rtl {
+                    line.x + line.width - before
+                } else {
+                    line.x + before
+                };
+                (x, top)
+            } else {
+                // A block would go below what is before it in the line.
+                let y = if byte > at { top + line.height } else { top };
+                (if is_rtl { inner.width } else { Length::ZERO }, y)
+            };
+            flow.wait_at(cx, id, child, place, inner);
+        }
+    }
+
     /// Puts a line, which begins at a byte of the text, `top` below that of the box.
     fn put(
         &mut self,
@@ -555,15 +639,23 @@ impl Text<'_> {
         let baseline = top + line.baseline;
         let first = flow.baselines.map_or(baseline, |(first, _)| first);
         flow.baselines = Some((first, baseline));
+        flow.follows.left = flow.follows.left.min(inner.left + line.x);
+        flow.follows.right = flow.follows.right.max(inner.left + line.x + line.width);
+        flow.follows.bottom = flow.follows.bottom.max(top + line.height);
         let mut put = |x: Length, y: Length, margin: Sides, fragment: Arc<Fragment>| {
+            let child = cx.boxes.get(fragment.source);
+            let moved = child.map(|child| positioned::moved(cx, child, inner));
+            let moved = moved.unwrap_or_default();
+            let at = Point {
+                x: inner.left + x + moved.x,
+                y: y + moved.y,
+            };
             flow.children.push(Placed {
-                at: Point {
-                    x: inner.left + x,
-                    y,
-                },
+                at,
                 margin,
                 fragment,
             });
+            at
         };
 
         for &(place, left, right) in &line.boxes {
@@ -584,7 +676,7 @@ impl Text<'_> {
             let y = baseline - part.raise - above;
             cx.charge(line.next.saturating_sub(at));
             cx.charge(line.boxes.len());
-            let before = self.width_before(line, at, part.range_start);
+            let before = self.width_before(line, at, part.range_start, part.opened);
             self.empty.pop_front();
             let x = if inner.is_rtl() {
                 line.x + line.width - before
@@ -628,12 +720,18 @@ impl Text<'_> {
                 Some(Edge::Top) => top,
                 Some(Edge::Bottom) => top + line.height - object.height,
             };
-            put(
+            let at = put(
                 x + margin.left,
                 y + margin.top,
                 margin,
                 Arc::clone(fragment),
             );
+            if let Some(child) = cx.boxes.get(fragment.source) {
+                cx.charge(object.waiting.len());
+                let waiting = object.waiting.iter();
+                flow.waiting
+                    .extend(waiting.map(|waiting| waiting.seen_from(at, child)));
+            }
         }
     }
 }
@@ -654,6 +752,7 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
                 for (list, width) in objects.iter_mut().zip([widths.least, widths.most]) {
                     list.push(Object {
                         fragment: None,
+                        waiting: Arc::default(),
                         margin: Sides::default(),
                         width,
                         height: Length::ZERO,
@@ -696,7 +795,7 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
             cx.go_on().await;
             let is_last = line.next >= length && !text.ends_with_break;
             let here = text.floats.iter();
-            let here = here.take_while(|(byte, _)| *byte < line.next || is_last);
+            let here = here.take_while(|float| float.byte < line.next || is_last);
             let count = here.count();
             text.floats.drain(..count);
             let beside = beside_each_other(floats.by_ref().take(count), direction);

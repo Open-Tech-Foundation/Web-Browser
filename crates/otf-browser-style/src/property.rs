@@ -72,6 +72,9 @@ macro_rules! properties {
         #[derive(Clone, Debug, Default, PartialEq)]
         pub struct Computed {
             $($(#[$meta])* pub $group: Arc<$struct>,)*
+            /// Whether it is absolutely positioned, and would be in a line otherwise. Its
+            /// `display` no longer tells.
+            pub was_inline: bool,
         }
 
         impl Computed {
@@ -81,6 +84,7 @@ macro_rules! properties {
                     $($group: Arc::clone(
                         if $is_inherited { &parent.$group } else { &INITIAL.$group }
                     ),)*
+                    was_inline: false,
                 }
             }
 
@@ -132,6 +136,9 @@ macro_rules! properties {
                         impact = impact.max(Property::$property.impact());
                     })*
                 })*
+                if self.was_inline != new.was_inline {
+                    impact = impact.max(Impact::Layout);
+                }
                 impact
             }
 

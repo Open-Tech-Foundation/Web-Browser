@@ -371,6 +371,10 @@ useful size is wanted, and the floats and margins that reach in.
 - Where a block goes can depend on margins inside it, and floats depend on where it
   goes. Such a block is laid out with a guess and, if that was wrong, once more with the
   place given. Inside the second time there is nothing left to guess.
+- An absolutely positioned box waits. It goes up in the answers, with the place it would
+  have had, until it reaches the box it refers to, which lays it out once its own size is
+  known. The window does so for fixed boxes. If it refers to an inline box, the block
+  around the lines does it.
 - An answer says from which height on it looked for floats. It also counts in a room
   with other floats, if those end above that.
 
@@ -415,9 +419,15 @@ are the same on every machine.
 
 ### 8.6 Scrolling and transforms
 
-Neither is layout. A fragment says how far its contents reach, and what limits a
-`sticky` box. `page` keeps how far each box is scrolled, and paint and hit testing apply
-it. So scrolling never lays anything out.
+Neither is layout. A fragment says how far its contents reach on each side. `page` keeps
+how far each box is scrolled, and paint and hit testing apply it. So scrolling never lays
+anything out.
+
+A `sticky` box is laid out where it would be without that. The function `stick` tells how
+far to move it, given what is in view and the box that limits it.
+
+The `overflow` of the root element, or else of the body, is that of the window. `page`
+tells layout whose it is, as layout knows no names.
 
 Scrollbars lie over the page and take no room
 ([D35](DECISIONS.md#d35-scrollbars-take-no-room)).

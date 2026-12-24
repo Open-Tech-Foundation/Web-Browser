@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use common::{describe, fonts, special_in_test, styles, window};
 use otf_browser_dom::{Attribute, AttributeNamespace, Document, Element, NodeData, NodeId};
 use otf_browser_layout::{Change, Layout, Source};
-use otf_browser_page::parse_document;
+use otf_browser_page::{parse_document, scrolls_window};
 use otf_browser_style::{Impact, Style};
 
 /// Numbers that look random, and are the same in every run.
@@ -56,7 +56,16 @@ const STYLES: &[&str] = &[
     "display:block",
     "float:left",
     "position:absolute",
+    "position:absolute;left:5px;bottom:10%",
+    "position:absolute;inset:0;margin:auto;max-width:60px",
+    "position:fixed;right:0",
+    "position:fixed;top:50%;height:20%",
+    "position:relative",
+    "position:relative",
+    "position:relative;left:10%;top:7px",
+    "position:sticky;top:0",
     "overflow:hidden",
+    "overflow:clip",
     "direction:rtl",
     "width:min-content",
     "aspect-ratio:2;width:40px",
@@ -182,6 +191,7 @@ fn run(seed: u64, steps: usize) {
         let source = Source {
             document: &document,
             style: &|node| old.get(&node),
+            scrolls_window: scrolls_window(&document, |node| old.get(&node)),
             special: &|node| special_in_test(&document, node),
         };
         Layout::new(&source).expect("few boxes")
@@ -195,6 +205,7 @@ fn run(seed: u64, steps: usize) {
         let source = Source {
             document: &document,
             style: &|node| new.get(&node),
+            scrolls_window: scrolls_window(&document, |node| new.get(&node)),
             special: &|node| special_in_test(&document, node),
         };
         let changes = changes(&document, contents, &old, &new);
@@ -254,6 +265,7 @@ fn only_what_changed_is_laid_out() {
         let source = Source {
             document: &document,
             style: &|node| old.get(&node),
+            scrolls_window: scrolls_window(&document, |node| old.get(&node)),
             special: &|_| None,
         };
         Layout::new(&source).expect("few boxes")
@@ -268,6 +280,7 @@ fn only_what_changed_is_laid_out() {
     let source = Source {
         document: &document,
         style: &|node| new.get(&node),
+        scrolls_window: scrolls_window(&document, |node| new.get(&node)),
         special: &|_| None,
     };
     layout

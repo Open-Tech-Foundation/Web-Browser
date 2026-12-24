@@ -38,6 +38,7 @@ TEXT_SIZES = ["17px", "27px"]
 LENGTHS = ["0", "5px", "10px", "17px", "40px", "120px", "300px", "10%", "50%", "100%", "150%",
            "calc(50% - 20px)"]
 MARGINS = ["0", "5px", "10px", "23px", "40px", "-5px", "-15px", "-30px", "10%", "auto"]
+INSETS = ["0", "10px", "-15px", "40px", "10%", "50%", "auto"]
 SIZES = LENGTHS + ["auto", "auto", "auto", "min-content", "max-content", "fit-content"]
 PROPERTIES = {
     "width": SIZES,
@@ -58,10 +59,12 @@ PROPERTIES = {
     "clear": ["left", "right", "both", "both"],
     "direction": ["rtl", "ltr"],
     "aspect-ratio": ["1", "2/1", "1/3", "auto 1/2"],
+    "position": ["relative", "relative", "absolute", "absolute", "absolute", "fixed"],
+    "top": INSETS, "bottom": INSETS, "left": INSETS, "right": INSETS,
 }
 # Margins matter most here, sizes next.
 WEIGHTS = [8 if name.startswith("margin") else 4 if "height" in name or "width" in name
-           else 5 if name in ("float", "clear") else 2
+           else 5 if name in ("float", "clear", "position") else 2
            for name in PROPERTIES]
 
 
@@ -76,6 +79,8 @@ INLINE = {
     "vertical-align": ["super", "sub", "middle", "top", "bottom", "text-top", "text-bottom",
                        "5px", "-10px", "50%"],
     "letter-spacing": ["2px", "-1px"],
+    "position": ["relative", "relative", "absolute"],
+    "top": ["5px", "auto"], "left": ["5px", "50%"], "right": ["0"],
 }
 IN_BLOCK = {
     "text-align": ["left", "right", "center", "justify", "end"],
@@ -192,6 +197,11 @@ for (const frame of document.querySelectorAll('iframe')) {
     if (!e.getClientRects().length) continue;
     const r = e.getBoundingClientRect();
     found.push([e.id, r.x, r.y, r.width, r.height].join(' '));
+    // The window has the `overflow` of the body.
+    const how = frame.contentWindow.getComputedStyle(e).overflowX;
+    if (e.id != 'body' && how != 'visible' && how != 'clip' && e.tagName != 'CANVAS'
+        && e.clientWidth && e.clientHeight)
+      found.push([e.id + '-inside', 0, 0, e.scrollWidth, e.scrollHeight].join(' '));
   }
   out.push(found.join(';'));
 }
@@ -228,12 +238,14 @@ def chrome(program, pages):
 
 def differs(page, a, b):
     close = CLOSE_WITH_TEXT if TEXT in page else CLOSE
+    # Scripts only get whole pixels for these, and none for boxes without a size.
+    a = {name: place for name, place in a.items() if "-inside" not in name or name in b}
     # An empty inline element has a place in Chrome for scripts, but often no size.
     if TEXT in page:
         b = {name: place for name, place in b.items() if any(place[2:])}
         a = {name: place for name, place in a.items() if name in b or place[2] and place[3]}
     return a.keys() != b.keys() or any(
-        abs(x - y) > close for name in a for x, y in zip(a[name], b[name]))
+        abs(x - y) > (1.5 if "-inside" in name else close) for name in a for x, y in zip(a[name], b[name]))
 
 
 def smaller(page):

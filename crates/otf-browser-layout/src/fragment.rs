@@ -16,12 +16,16 @@ pub struct Fragment {
     pub border: Sides,
     /// Its padding.
     pub padding: Sides,
+    /// How far what is in it sticks out of its padding on each side, whether that is seen
+    /// or not. In a box that scrolls, padding at the end counts too.
+    pub reach: Sides,
     /// The baselines of its first and its last line, from its top.
     pub baselines: Option<(Length, Length)>,
     /// The text, if it is a part of a line, with places from its own corner.
     pub text: Option<Run>,
     /// What is in it, in the order of the document. In a line, inline boxes come before
-    /// what is in them, and are not around it.
+    /// what is in them, and are not around it. Absolutely positioned boxes come last, in
+    /// the box that they refer to.
     pub children: Vec<Placed>,
 }
 
@@ -33,6 +37,7 @@ impl Fragment {
             size,
             border: Sides::default(),
             padding: Sides::default(),
+            reach: Sides::default(),
             baselines: None,
             text: None,
             children: Vec::new(),

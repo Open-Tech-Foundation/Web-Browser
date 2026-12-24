@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_html::{LimitReached, Options, Parser};
 use otf_browser_layout::Special;
+use otf_browser_style::values::{Display, Overflow};
 use otf_browser_style::{Cascade, Page, PageState, Rules, Style, WorkLimit};
 
 /// How many nodes a document may have, those not in the tree included.
@@ -68,6 +69,30 @@ pub fn style_all(
         }
     }
     Ok(styles)
+}
+
+/// The element whose `overflow` is that of the window, and not its own: the root element,
+/// or the body if that says nothing.
+#[must_use]
+pub fn scrolls_window<'s>(
+    document: &Document,
+    style: impl Fn(NodeId) -> Option<&'s Style>,
+) -> Option<NodeId> {
+    let says = |node: &NodeId| {
+        let boxes = style(*node).map(|style| &style.computed.boxes);
+        boxes.is_some_and(|boxes| {
+            !matches!(boxes.display, Display::None | Display::Contents)
+                && (boxes.overflow_x, boxes.overflow_y) != (Overflow::Visible, Overflow::Visible)
+        })
+    };
+    let is = |node: &NodeId, name| document.element(*node).is_some_and(|e| e.is_html(name));
+    let mut top = document.children(document.root());
+    let root = top.find(|node| document.element(*node).is_some())?;
+    if says(&root) {
+        return Some(root);
+    }
+    let mut inside = document.children(root).filter(|_| is(&root, "html"));
+    inside.find(|node| is(node, "body")).filter(says)
 }
 
 /// What an element is for the layout, if it is not laid out as its style alone says.

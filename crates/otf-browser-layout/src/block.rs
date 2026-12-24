@@ -8,12 +8,13 @@
 //! answer says so. If that was wrong, the block is asked once more, with the place given.
 
 use otf_browser_style::BoxStyle;
-use otf_browser_style::values::{AutoLength, TextDirection};
+use otf_browser_style::values::{AutoLength, TextAlign, TextDirection};
 
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
 use crate::floats::{FloatBox, Floats, Gap, Side, cleared};
 use crate::lines;
+use crate::positioned::{self, Waiting};
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
@@ -69,6 +70,13 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         added: Vec::new(),
         looked_from: None,
         baselines: None,
+        follows: Sides {
+            top: edges.top(),
+            right: edges.left(),
+            bottom: edges.top(),
+            left: edges.left() + inner.width,
+        },
+        waiting: Vec::new(),
         children: Vec::new(),
     };
     if is_independent || edges.top() > Length::ZERO {
@@ -85,7 +93,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
                     Some(_) if !child.is_positioned() => {
                         flow.add_float(cx, block, &inner).await;
                     }
-                    _ if child.is_apart() => {}
+                    _ if child.is_apart() => flow.wait(cx, block, child, source, &inner),
                     _ if child.is_independent() => {
                         flow.add_independent(cx, block, child, &inner).await;
                     }
@@ -124,6 +132,32 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     fragment.padding = edges.padding;
     fragment.baselines = flow.baselines;
     fragment.children = flow.children;
+    cx.charge(flow.waiting.len());
+    cx.go_on().await;
+    let waiting = positioned::settle(cx, source, &mut fragment, flow.waiting).await;
+    let mut follows = flow.follows;
+    if source.scrolls() {
+        // Margins and the padding at the end can be scrolled to, too. They are where the
+        // boxes would be without `position`.
+        for child in &fragment.children {
+            let Some(of) = cx.boxes.get(child.fragment.source) else {
+                continue;
+            };
+            if !of.is_positioned() && child.fragment.text.is_none() {
+                let left = child.at.x - positioned::moved(cx, of, &inner).x;
+                let right = left + child.fragment.size.width;
+                follows.right = follows.right.max(right + child.margin.right);
+                follows.left = follows.left.min(left - child.margin.left);
+            }
+        }
+        follows.bottom = flow.end + edges.padding.bottom;
+        if inner.is_rtl() {
+            follows.left -= edges.padding.left;
+        } else {
+            follows.right += edges.padding.right;
+        }
+    }
+    fragment.reach = positioned::reach(cx, source, &fragment, follows);
     let floats = if is_independent {
         Vec::new()
     } else {
@@ -135,6 +169,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         place: flow.place,
         adjoins: flow.adjoins,
         looked_from: flow.looked_from,
+        waiting: waiting.into(),
         ..Answer::new(fragment, flow.top)
     }
 }
@@ -175,7 +210,7 @@ pub(crate) struct Inner {
     pub width: Length,
     /// If it is known before the content is laid out.
     pub height: Option<Length>,
-    direction: TextDirection,
+    pub direction: TextDirection,
 }
 
 impl Inner {
@@ -211,6 +246,10 @@ pub(crate) struct Flow {
     looked_from: Option<Length>,
     /// Of the first and the last line in it, from the top of the box.
     pub baselines: Option<(Length, Length)>,
+    /// The edges of the lines, from the corner of the box.
+    pub follows: Sides,
+    /// The boxes in it that have to be laid out by this one or one further out.
+    pub waiting: Vec<Waiting>,
     pub children: Vec<Placed>,
 }
 
@@ -394,7 +433,7 @@ impl Flow {
                 y - top
             };
             self.keeps_margins = !has_height;
-            self.finish(child, inner, margin, y, answer);
+            self.finish(cx, child, inner, margin, y, answer);
             return;
         }
 
@@ -428,11 +467,12 @@ impl Flow {
             }
             y
         };
-        self.finish(child, inner, margin, y, answer);
+        self.finish(cx, child, inner, margin, y, answer);
     }
 
     fn finish(
         &mut self,
+        cx: &Cx<'_>,
         child: &LayoutBox,
         inner: &Inner,
         margin: Sides,
@@ -448,26 +488,105 @@ impl Flow {
             answer.fragment.size.width,
             inner.is_rtl(),
         );
-        self.put(inner, x, y, margin, answer);
+        self.put(cx, child, inner, (x, y), margin, answer);
     }
 
-    fn put(&mut self, inner: &Inner, x: Length, y: Length, margin: Sides, answer: Answer) {
+    fn put(
+        &mut self,
+        cx: &Cx<'_>,
+        child: &LayoutBox,
+        inner: &Inner,
+        (x, y): (Length, Length),
+        margin: Sides,
+        answer: Answer,
+    ) {
         if let Some((first, last)) = answer.fragment.baselines {
             let first = self.baselines.map_or(y + first, |(first, _)| first);
             self.baselines = Some((first, y + last));
         }
-        self.put_apart(inner, x, y, margin, answer);
+        self.put_apart(cx, child, inner, (x, y), margin, answer);
     }
 
-    fn put_apart(&mut self, inner: &Inner, x: Length, y: Length, margin: Sides, answer: Answer) {
+    fn put_apart(
+        &mut self,
+        cx: &Cx<'_>,
+        child: &LayoutBox,
+        inner: &Inner,
+        (x, y): (Length, Length),
+        margin: Sides,
+        answer: Answer,
+    ) {
+        let moved = positioned::moved(cx, child, inner);
+        let at = Point {
+            x: inner.left + x + moved.x,
+            y: y + moved.y,
+        };
+        cx.charge(answer.waiting.len());
+        let waiting = answer.waiting.iter();
+        self.waiting
+            .extend(waiting.map(|waiting| waiting.seen_from(at, child)));
         self.children.push(Placed {
-            at: Point {
-                x: inner.left + x,
-                y,
-            },
+            at,
             margin,
             fragment: answer.fragment,
         });
+    }
+
+    /// Keeps an absolutely positioned box for later, with the place where it would be.
+    pub fn wait(
+        &mut self,
+        cx: &Cx<'_>,
+        id: BoxId,
+        child: &LayoutBox,
+        source: &LayoutBox,
+        inner: &Inner,
+    ) {
+        // Whether the margins stay in the box is not known before it has begun.
+        let y = match self.top {
+            Some(_) => self.end + self.margins.length(),
+            None => self.end,
+        };
+        let x = if child.style.was_inline {
+            // In a line without anything else.
+            let here = self.base() + y;
+            let gap = self.gap(here, here, inner);
+            let width = gap.width().or_zero();
+            let indent = Length::of(&source.style.text.indent.length, inner.width);
+            let is_rtl = inner.is_rtl();
+            let start = if is_rtl { width - indent } else { indent };
+            let side = match source.style.text.align {
+                TextAlign::Left => Length::ZERO,
+                TextAlign::Right => width,
+                TextAlign::Center => width.half() + indent.half(),
+                TextAlign::End if is_rtl => Length::ZERO,
+                TextAlign::End => width,
+                TextAlign::Start | TextAlign::Justify | TextAlign::MatchParent => start,
+            };
+            gap.left - self.x + side
+        } else if inner.is_rtl() {
+            inner.width
+        } else {
+            Length::ZERO
+        };
+        self.wait_at(cx, id, child, (x, y), inner);
+    }
+
+    /// The same, if the place is known.
+    pub fn wait_at(
+        &mut self,
+        cx: &Cx<'_>,
+        id: BoxId,
+        child: &LayoutBox,
+        (x, y): (Length, Length),
+        inner: &Inner,
+    ) {
+        let moved = positioned::moved(cx, child, inner);
+        let at = Point {
+            x: inner.left + x + moved.x,
+            y: y + moved.y,
+        };
+        self.waiting
+            .push(Waiting::new(id, child, at, inner.is_rtl()));
     }
 
     /// Adds a block that floating boxes do not reach into, so it goes beside or below them.
@@ -504,7 +623,7 @@ impl Flow {
             found.answer.fragment.size.width,
             inner.is_rtl(),
         );
-        self.put(inner, x, y, margin, found.answer);
+        self.put(cx, child, inner, (x, y), margin, found.answer);
     }
 
     /// The first place from `y` on where such a block fits.
@@ -563,7 +682,7 @@ impl Flow {
     pub async fn add_float(&mut self, cx: &Cx<'_>, id: BoxId, inner: &Inner) {
         if let Some(float) = self.ask_float(cx, id, inner).await {
             let y = self.after(self.margins);
-            self.place_float(float, y, inner);
+            self.place_float(cx, float, y, inner);
         }
     }
 
@@ -594,7 +713,7 @@ impl Flow {
     }
 
     /// Puts a floating box where there is room for it from `y` on.
-    pub fn place_float(&mut self, float: Floating<'_>, y: Length, inner: &Inner) {
+    pub fn place_float(&mut self, cx: &Cx<'_>, float: Floating<'_>, y: Length, inner: &Inner) {
         let width = float.width();
         let Floating {
             child,
@@ -630,7 +749,8 @@ impl Flow {
         self.floats.push(float);
         self.added.push(float);
         let y = y + margin.top - self.base();
-        self.put_apart(inner, x - self.x + margin.left, y, margin, answer);
+        let x = x - self.x + margin.left;
+        self.put_apart(cx, child, inner, (x, y), margin, answer);
     }
 }
 

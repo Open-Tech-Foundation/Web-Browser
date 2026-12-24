@@ -17,7 +17,7 @@ use otf_browser_dom::{Document, NodeData, NodeId};
 use otf_browser_layout::{
     BoxTree, Fragment, Layout, Length, LimitReached, Natural, Size, Source, Special,
 };
-use otf_browser_page::{Fonts, parse_document, special, style_all};
+use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
 use otf_browser_style::{Origin, PageState, Rules, Style, StyleSheet};
 
 /// The size of the window.
@@ -99,6 +99,7 @@ pub fn lay_out(html: &str, work: u64) -> Result<Laid, LimitReached> {
     let source = Source {
         document: &document,
         style: &|node| styles.get(&node),
+        scrolls_window: scrolls_window(&document, |node| styles.get(&node)),
         special: &|node| special_in_test(&document, node),
     };
     let mut layout = Layout::new(&source)?;
@@ -184,11 +185,12 @@ pub fn describe(fragment: &Fragment, boxes: &BoxTree) -> String {
             padding,
             baselines,
             text,
+            reach,
             ..
         } = fragment;
         let _ = writeln!(
             out,
-            "{:depth$}{node:?} {place} {size:?} {border:?} {padding:?} {baselines:?} {text:?}",
+            "{:depth$}{node:?} {place} {size:?} {border:?} {padding:?} {baselines:?} {reach:?} {text:?}",
             ""
         );
         for child in fragment.children.iter().rev() {

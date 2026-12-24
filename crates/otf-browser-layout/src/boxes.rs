@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use otf_browser_dom::{Document, NodeId};
-use otf_browser_style::values::{Display, Float, Inside, Overflow, Position};
+use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, TextDirection};
 use otf_browser_style::{Computed, Style};
 
 /// What boxes are made from.
@@ -14,6 +14,8 @@ pub struct Source<'a> {
     pub style: &'a dyn Fn(NodeId) -> Option<&'a Style>,
     /// What an element is, if it is not laid out as its style alone says.
     pub special: &'a dyn Fn(NodeId) -> Option<Special>,
+    /// The element whose `overflow` is that of the window, and not its own.
+    pub scrolls_window: Option<NodeId>,
 }
 
 /// An element that is laid out in a way of its own.
@@ -55,6 +57,10 @@ pub struct LayoutBox {
     pub(crate) inlines: Vec<BoxId>,
     /// Whether it is the window or the root element.
     pub(crate) is_page: bool,
+    /// The innermost inline box with a `position` that it is in, in the same lines.
+    pub(crate) inside: Option<BoxId>,
+    /// Whether its `overflow` is that of the window, and not its own.
+    pub(crate) scrolls_window: bool,
     /// The last time of building when it was made or used.
     pub(crate) built: u64,
 }
@@ -123,6 +129,7 @@ pub struct BoxTree {
     pub(crate) boxes: Vec<Option<LayoutBox>>,
     pub(crate) free: Vec<BoxId>,
     pub(crate) by_node: HashMap<NodeId, BoxId>,
+    pub(crate) scrolls_window: Option<NodeId>,
     /// The window.
     pub(crate) root: BoxId,
 }
@@ -163,10 +170,29 @@ impl LayoutBox {
         matches!(position, Position::Absolute | Position::Fixed)
     }
 
+    /// Whether text in it runs from right to left.
+    pub(crate) fn is_rtl(&self) -> bool {
+        self.style.direction.direction == TextDirection::Rtl
+    }
+
+    /// Whether what is in it can be scrolled, by the user or a script.
+    #[must_use]
+    pub fn scrolls(&self) -> bool {
+        let boxes = &self.style.boxes;
+        // If one direction does, the other does too.
+        !self.scrolls_window && !matches!(boxes.overflow_x, Overflow::Visible | Overflow::Clip)
+    }
+
+    /// Whether what sticks out of it is seen: to the sides, and above and below.
+    pub(crate) fn lets_out(&self) -> (bool, bool) {
+        let is_visible = |overflow| self.scrolls_window || overflow == Overflow::Visible;
+        let boxes = &self.style.boxes;
+        (is_visible(boxes.overflow_x), is_visible(boxes.overflow_y))
+    }
+
     /// Whether margins and floats end at its edge.
     pub(crate) fn is_independent(&self) -> bool {
         let boxes = &self.style.boxes;
-        let clips = |overflow| !matches!(overflow, Overflow::Visible | Overflow::Clip);
         let is_flow = matches!(
             boxes.display,
             Display::Box {
@@ -177,8 +203,7 @@ impl LayoutBox {
         matches!(self.content, Content::Replaced(_))
             || self.is_page
             || !is_flow
-            || clips(boxes.overflow_x)
-            || clips(boxes.overflow_y)
+            || self.scrolls()
             || self.is_apart()
     }
 }

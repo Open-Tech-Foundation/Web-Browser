@@ -12,6 +12,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::boxes::{BoxTree, Content};
 use crate::floats::{FloatBox, Floats};
+use crate::positioned::Waiting;
 use crate::text::TextMeasure;
 use crate::{BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, replaced, sizes};
 
@@ -102,6 +103,8 @@ pub(crate) struct Answer {
     pub adjoins: (bool, bool),
     /// The highest place from which it matters what floating boxes there are.
     pub looked_from: Option<Length>,
+    /// The boxes in it that are laid out by one further out.
+    pub waiting: Arc<[Waiting]>,
 }
 
 impl Answer {
@@ -115,6 +118,7 @@ impl Answer {
             place: None,
             adjoins: (false, false),
             looked_from: None,
+            waiting: Arc::default(),
         }
     }
 }

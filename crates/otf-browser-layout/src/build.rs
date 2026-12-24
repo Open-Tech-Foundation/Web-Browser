@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock};
 
 use otf_browser_dom::{NodeData, NodeId};
 use otf_browser_style::values::{
-    AutoLength, Display, Inside, LengthPercentage, Outside, TextDirection,
+    AutoLength, Display, Inside, LengthPercentage, Outside, Position, TextDirection,
 };
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
@@ -94,12 +94,15 @@ impl BoxTree {
             content: Content::Blocks(Vec::new()),
             inlines: Vec::new(),
             is_page: true,
+            inside: None,
+            scrolls_window: false,
             built: 0,
         };
         let mut tree = Self {
             boxes: vec![Some(window)],
             free: Vec::new(),
             by_node: std::collections::HashMap::new(),
+            scrolls_window: source.scrolls_window,
             root: BoxId(0),
         };
         tree.build(source, None, &HashSet::new(), 1, &mut Vec::new())?;
@@ -179,6 +182,17 @@ impl BoxTree {
         let mut outdated = Outdated::default();
         let mut changed = HashSet::new();
         let mut containers = Vec::new();
+        if self.scrolls_window != source.scrolls_window {
+            let old = std::mem::replace(&mut self.scrolls_window, source.scrolls_window);
+            for (node, is_it) in [(old, false), (source.scrolls_window, true)] {
+                if let Some(id) = node.and_then(|node| self.of(node))
+                    && let Some(found) = self.get_mut(id)
+                {
+                    found.scrolls_window = is_it;
+                    outdated.boxes.push(id);
+                }
+            }
+        }
         for change in changes {
             match *change {
                 Change::Style(node) => {
@@ -439,7 +453,19 @@ impl Builder<'_, '_> {
         }
         found.built = self.now;
         found.parent = parent;
+        let inside = self.inside();
+        self.tree.get_mut(id)?.inside = inside;
         Some(id)
+    }
+
+    /// The innermost inline box with a `position` that is open.
+    fn inside(&self) -> Option<BoxId> {
+        let owners = self.open.last()?.owners.iter().rev();
+        let mut inline = owners.filter(|(_, is_box)| *is_box).map(|(id, _)| *id);
+        inline.find(|id| {
+            let found = self.tree.get(*id);
+            found.is_some_and(|b| b.style.boxes.position != Position::Static)
+        })
     }
 
     fn create(
@@ -456,6 +482,9 @@ impl Builder<'_, '_> {
             content,
             inlines: Vec::new(),
             is_page: node.is_some_and(|node| document.parent(node) == Some(document.root())),
+            // A block that is only there for lines can have them from around it, too.
+            inside: node.and_then(|_| self.inside()),
+            scrolls_window: node.is_some() && node == self.source.scrolls_window,
             built: self.now,
         };
         let id = if let Some(id) = self.tree.free.pop() {

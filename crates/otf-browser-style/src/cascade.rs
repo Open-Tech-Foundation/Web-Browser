@@ -14,8 +14,8 @@ use crate::rules::Rules;
 use crate::sheet::{Attribute, Origin};
 use crate::shorthand::Piece;
 use crate::values::{
-    BorderStyle, Color, Display, Float, LineHeight, Overflow, Pixels, Position, Reader, TextAlign,
-    TextDirection,
+    BorderStyle, Color, Display, Float, LineHeight, Outside, Overflow, Pixels, Position, Reader,
+    TextAlign, TextDirection,
 };
 
 /// How many custom properties may each need the one before. One that needs more has
@@ -414,6 +414,15 @@ impl<'b> Builder<'b> {
         if is_positioned || is_item || self.parent.is_none() || boxes.float != Float::None {
             display = display.as_block();
         }
+        let is_inline = matches!(
+            boxes.display,
+            Display::Box {
+                outside: Outside::Inline,
+                ..
+            }
+        );
+        self.computed.was_inline = is_positioned && is_inline;
+        let boxes = &self.computed.boxes;
         let float = if is_positioned {
             Float::None
         } else {
