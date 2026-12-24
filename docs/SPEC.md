@@ -347,6 +347,7 @@ builds each part.
 |---|---|
 | Response size, header size, redirects, open connections | M3 |
 | DOM nodes: 1,000,000. Elements open inside each other: 1,024. Attributes added to an element by later tags: until it has 1,000. Attributes copied for unclosed formatting: 64 MiB | M4 |
+| Tokens in a value once its `var()` are replaced: 65,536. Custom properties that each need the next: 200 | M5 |
 | Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |

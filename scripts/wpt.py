@@ -6,7 +6,14 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.resolve()
 COMMIT = "ec7edc53e50c2a4068c288a6149747d318341f7c"
 WPT = ROOT / "target/wpt"
-FOLDERS = ["css/mediaqueries", "css/selectors/parsing", "dom/nodes", "html/syntax/parsing/resources"]
+FOLDERS = [
+    "css/css-cascade",
+    "css/css-variables",
+    "css/mediaqueries",
+    "css/selectors/parsing",
+    "dom/nodes",
+    "html/syntax/parsing/resources",
+]
 # A string of JavaScript, without anything calculated in it.
 STRING = r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\$])*`)"""
 

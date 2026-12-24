@@ -23,3 +23,7 @@
 - Media queries, and `calc()` in them. Most answers are the same for every user, so
   that a page cannot tell machines apart by them. They pass the tests of Web Platform
   Tests that we can read without running scripts.
+- The cascade: which rule wins for each element, with layers, nesting, `@media`,
+  `@supports`, `!important`, `revert` and custom properties. A budget ends style
+  sheets that ask for too much work. It passes the tests of Web Platform Tests that we
+  can read without running scripts. The values themselves are not looked into yet.

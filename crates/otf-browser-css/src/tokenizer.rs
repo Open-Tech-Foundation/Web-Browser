@@ -15,33 +15,16 @@ pub(crate) fn preprocess(css: &str) -> Cow<'_, str> {
     )
 }
 
-/// All tokens of a text, with each bracket connected to where it closes.
+/// All tokens of a text, linked.
 pub(crate) fn tokenize(css: &str, unicode_ranges: bool) -> Vec<Token> {
     let mut input = Input { css, rest: css };
     let mut tokens: Vec<Token> = Vec::new();
-    let mut open: Vec<(usize, Bracket)> = Vec::new();
     loop {
         input.skip_comments();
         let start = input.position();
         let Some(kind) = input.token(unicode_ranges) else {
             break;
         };
-        let index = tokens.len();
-        match kind {
-            TokenKind::Function(_) => open.push((index, Bracket::Round)),
-            TokenKind::Open(bracket) => open.push((index, bracket)),
-            TokenKind::Close(bracket) => {
-                // One that closes nothing, or not what was opened last, is a token
-                // like any other.
-                if let Some((at, _)) = open.pop_if(|(_, last)| *last == bracket)
-                    && let Some(token) = tokens.get_mut(at)
-                {
-                    token.length = index.saturating_sub(at).saturating_add(1);
-                    token.closed = true;
-                }
-            }
-            _ => {}
-        }
         tokens.push(Token {
             kind,
             start,
@@ -50,6 +33,30 @@ pub(crate) fn tokenize(css: &str, unicode_ranges: bool) -> Vec<Token> {
             closed: false,
         });
     }
+    link(&mut tokens);
+    tokens
+}
+
+/// Connects each bracket to where it closes. None may be connected yet.
+pub(crate) fn link(tokens: &mut [Token]) {
+    let mut open: Vec<(usize, Bracket)> = Vec::new();
+    for index in 0..tokens.len() {
+        match tokens.get(index).map(|token| &token.kind) {
+            Some(TokenKind::Function(_)) => open.push((index, Bracket::Round)),
+            Some(TokenKind::Open(bracket)) => open.push((index, *bracket)),
+            Some(TokenKind::Close(bracket)) => {
+                // One that closes nothing, or not what was opened last, is a token
+                // like any other.
+                if let Some((at, _)) = open.pop_if(|(_, last)| *last == *bracket)
+                    && let Some(token) = tokens.get_mut(at)
+                {
+                    token.length = index.saturating_sub(at).saturating_add(1);
+                    token.closed = true;
+                }
+            }
+            _ => {}
+        }
+    }
     // The end of the text closes all.
     let count = tokens.len();
     for (at, _) in open {
@@ -57,7 +64,6 @@ pub(crate) fn tokenize(css: &str, unicode_ranges: bool) -> Vec<Token> {
             token.length = count.saturating_sub(at);
         }
     }
-    tokens
 }
 
 struct Input<'a> {

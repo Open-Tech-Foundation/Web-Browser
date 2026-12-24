@@ -1,10 +1,7 @@
+use crate::condition::{Answer, Invalid, and, condition, not};
 use crate::math::{Dimension, Quantity, Units};
-use crate::token::{Bracket, TokenKind};
+use crate::token::TokenKind;
 use crate::values::{Value, Values};
-
-/// How deep the conditions of a media query may be inside each other. What is
-/// deeper is not understood.
-const MAX_DEPTH: u8 = 32;
 
 /// What a page is told of where it is shown.
 ///
@@ -52,12 +49,6 @@ pub enum MediaAnswer {
     Invalid,
 }
 
-/// Yes, no, or `None` for what is not known.
-type Answer = Option<bool>;
-
-/// What does not follow the syntax.
-struct Invalid;
-
 impl Device {
     /// Whether media queries, with commas between them, match: if any does, or if
     /// there are none.
@@ -86,15 +77,15 @@ impl Device {
     fn query(&self, mut values: Values<'_>) -> Result<Answer, Invalid> {
         values.skip_whitespace();
         let mut rest = values.clone();
-        let Some(mut first) = take_ident(&mut rest) else {
-            return self.condition(values, true, 0);
+        let Some(mut first) = rest.take_ident() else {
+            return self.condition(values, true);
         };
         let is_not = first.eq_ignore_ascii_case("not");
         if is_not || first.eq_ignore_ascii_case("only") {
             rest.skip_whitespace();
-            first = match take_ident(&mut rest) {
+            first = match rest.take_ident() {
                 Some(next) => next,
-                None if is_not => return self.condition(values, true, 0),
+                None if is_not => return self.condition(values, true),
                 None => return Err(Invalid),
             };
         }
@@ -107,89 +98,30 @@ impl Device {
         let answer = if rest.is_empty() {
             Some(is_kind)
         } else {
-            if !take_ident(&mut rest).is_some_and(|word| word.eq_ignore_ascii_case("and")) {
+            if !rest
+                .take_ident()
+                .is_some_and(|word| word.eq_ignore_ascii_case("and"))
+            {
                 return Err(Invalid);
             }
-            and(Some(is_kind), self.condition(rest, false, 0)?)
+            and(Some(is_kind), self.condition(rest, false)?)
         };
         Ok(if is_not { not(answer) } else { answer })
     }
 
     /// Features with `not`, `and` or `or`.
-    fn condition(
-        &self,
-        mut values: Values<'_>,
-        has_or: bool,
-        depth: u8,
-    ) -> Result<Answer, Invalid> {
-        values.skip_whitespace();
-        let mut rest = values.clone();
-        if take_ident(&mut rest).is_some_and(|word| word.eq_ignore_ascii_case("not")) {
-            let answer = self.in_brackets(&mut rest, depth)?;
-            rest.skip_whitespace();
-            return if rest.is_empty() {
-                Ok(not(answer))
-            } else {
-                Err(Invalid)
-            };
-        }
-        let mut answer = self.in_brackets(&mut values, depth)?;
-        // Which of the two it is, once there is one.
-        let mut is_or = None;
-        loop {
-            values.skip_whitespace();
-            if values.is_empty() {
-                return Ok(answer);
-            }
-            let word = take_ident(&mut values).ok_or(Invalid)?;
-            let next_is_or = word.eq_ignore_ascii_case("or");
-            if !next_is_or && !word.eq_ignore_ascii_case("and")
-                || next_is_or && !has_or
-                || is_or.is_some_and(|is_or| is_or != next_is_or)
-            {
-                return Err(Invalid);
-            }
-            is_or = Some(next_is_or);
-            let next = self.in_brackets(&mut values, depth)?;
-            answer = if next_is_or {
-                not(and(not(answer), not(next)))
-            } else {
-                and(answer, next)
-            };
-        }
-    }
-
-    fn in_brackets(&self, values: &mut Values<'_>, depth: u8) -> Result<Answer, Invalid> {
-        values.skip_whitespace();
-        let inside = match values.next() {
-            Some(Value::Block(Bracket::Round, inside)) => {
-                let depth = depth.saturating_add(1);
-                if depth < MAX_DEPTH
-                    && let Ok(answer) = self.condition(inside.clone(), true, depth)
-                {
-                    return Ok(answer);
-                }
-                if let Some(answer) = self.feature(inside.clone()) {
-                    return Ok(Some(answer));
-                }
-                inside
-            }
-            Some(Value::Function(_, inside)) => inside,
-            _ => return Err(Invalid),
-        };
-        // This may come to mean something, but does not yet.
-        if inside.is_any_value() {
-            Ok(None)
-        } else {
-            Err(Invalid)
-        }
+    fn condition(&self, values: Values<'_>, has_or: bool) -> Result<Answer, Invalid> {
+        condition(values, has_or, 0, &|value| match value {
+            Value::Block(_, inside) => self.feature(inside.clone()),
+            _ => None,
+        })
     }
 
     /// Whether a feature is so. `None` if it, or its value, is not known.
     fn feature(&self, mut values: Values<'_>) -> Answer {
         values.skip_whitespace();
         let mut rest = values.clone();
-        if let Some(name) = take_ident(&mut rest) {
+        if let Some(name) = rest.take_ident() {
             rest.skip_whitespace();
             if rest.is_empty() {
                 return Some(self.state_of(name)?.is_something());
@@ -440,28 +372,6 @@ fn split_comparison<'a>(values: &Values<'a>) -> Option<(Values<'a>, Comparison, 
         },
         after,
     ))
-}
-
-fn take_ident<'a>(values: &mut Values<'a>) -> Option<&'a str> {
-    let mut next = values.clone();
-    let Some(Value::Token(TokenKind::Ident(name))) = next.next() else {
-        return None;
-    };
-    *values = next;
-    Some(name)
-}
-
-fn not(answer: Answer) -> Answer {
-    answer.map(|answer| !answer)
-}
-
-/// No if either is, whatever the other may be.
-fn and(a: Answer, b: Answer) -> Answer {
-    match (a, b) {
-        (Some(false), _) | (_, Some(false)) => Some(false),
-        (Some(true), Some(true)) => Some(true),
-        _ => None,
-    }
 }
 
 /// The result of a function of mathematics, if it counts this.

@@ -78,6 +78,13 @@ impl<'a> ElementRef<'a> {
         self.element.attribute(name)
     }
 
+    pub(crate) fn classes(self) -> impl Iterator<Item = &'a str> {
+        let classes = self.attribute("class").unwrap_or_default();
+        classes
+            .split([' ', '\t', '\n', '\x0C', '\r'])
+            .filter(|class| !class.is_empty())
+    }
+
     /// The nearest element from a node on, that one included.
     fn nearest(
         self,
@@ -137,11 +144,7 @@ impl css::Element for ElementRef<'_> {
     }
 
     fn has_class(&self, class: &str) -> bool {
-        self.attribute("class").is_some_and(|classes| {
-            classes
-                .split([' ', '\t', '\n', '\x0C', '\r'])
-                .any(|one| one == class)
-        })
+        self.classes().any(|one| one == class)
     }
 
     fn has_attribute(

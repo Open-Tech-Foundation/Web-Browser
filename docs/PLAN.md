@@ -123,8 +123,11 @@ without its own styling.
   functions that give the same result on every machine
 - [ ] `otf-browser-css`: `@namespace`; `sin()`, `pow()` and the like, with our own code,
   since those of the system differ and would tell machines apart
-- [ ] `otf-browser-style`: cascade, layers, nesting, custom properties, `calc()`,
-  inheritance
+- [x] `otf-browser-style`: the cascade, layers, nesting, `@media`, `@supports`, custom
+  properties and `revert`, with a fuzz target
+- [ ] `otf-browser-style`: which values each property takes, shorthands, `calc()` in
+  them, computed values, inheritance, and the browser's own style sheet
+- [ ] `@import`, with the network of M3; `@scope`, `@property`
 - [ ] `otf-browser-dom` lists what changed, for incremental style
 - [ ] Incremental style, compared with a full recalculation
 - [ ] Fixed values for what CSS can reveal ([SPEC §6.1](SPEC.md#61-fingerprinting))

@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+mod condition;
 mod matching;
 mod math;
 mod media;
@@ -41,14 +42,18 @@ mod syntax;
 mod token;
 mod tokenizer;
 mod values;
+mod variables;
 
 pub use matching::{Context, Element};
 pub use math::{FontSizes, Units};
 pub use media::{Contrast, Device, MediaAnswer};
 pub use nth::Nth;
-pub use selector::{Direction, Parent, PseudoElement, Selector, SelectorList, Specificity, State};
+pub use selector::{
+    Direction, Key, Parent, PseudoElement, Selector, SelectorList, Specificity, State,
+};
 pub use syntax::{
     AtRule, Content, Contents, Declaration, Declarations, QualifiedRule, Rule, Rules,
 };
 pub use token::{Bracket, Number, Token, TokenKind};
 pub use values::{Source, Value, Values};
+pub use variables::{Lookup, Span};

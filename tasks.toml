@@ -47,6 +47,10 @@ run = "python3 -I scripts/check-selectors.py"
 [tasks."test:media"]
 run = "python3 -I scripts/check-media.py"
 
+# The tests of Web Platform Tests for the cascade and custom properties.
+[tasks."test:cascade"]
+run = "python3 -I scripts/check-cascade.py"
+
 # The css-parsing-tests, for the syntax of CSS.
 [tasks."test:css"]
 run = "python3 -I scripts/check-css.py"
@@ -84,4 +88,4 @@ run = "./scripts/fuzz.sh"
 # What a pull request must pass, needing nothing beyond a Rust toolchain, Python
 # and, the first time, a network for the tests of others. `msrv`, `deny` and `fuzz` need extra tools, and run as their own CI jobs.
 [tasks.ci]
-deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "test:html-tree", "test:css", "test:selectors", "test:media", "doc"]
+deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "test:html-tree", "test:css", "test:selectors", "test:media", "test:cascade", "doc"]

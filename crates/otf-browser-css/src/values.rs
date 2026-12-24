@@ -4,8 +4,8 @@ use crate::tokenizer::{preprocess, tokenize};
 /// A piece of CSS and its tokens.
 #[derive(Clone, Debug)]
 pub struct Source {
-    text: String,
-    tokens: Vec<Token>,
+    pub(crate) text: String,
+    pub(crate) tokens: Vec<Token>,
 }
 
 impl Source {
@@ -103,6 +103,12 @@ impl<'a> Values<'a> {
         self.tokens.iter().any(|token| token.kind == *kind)
     }
 
+    /// How many tokens they are.
+    #[must_use]
+    pub fn count_tokens(&self) -> usize {
+        self.tokens.len()
+    }
+
     /// Whether they are what the standard calls any value: without closing brackets
     /// that close nothing, and without strings and addresses that are broken.
     #[must_use]
@@ -117,6 +123,14 @@ impl<'a> Values<'a> {
             }
         }
         closed == closing
+    }
+
+    /// The same for a declaration, where `!` and `;` may be only in brackets.
+    #[must_use]
+    pub fn is_declaration_value(&self) -> bool {
+        let refused =
+            |kind: &TokenKind| matches!(kind, TokenKind::Semicolon | TokenKind::Delim('!'));
+        self.is_any_value() && self.position_of(refused) == self.tokens.len()
     }
 
     /// Skips white space.
@@ -152,6 +166,15 @@ impl<'a> Values<'a> {
             }
             Some(part)
         })
+    }
+
+    /// The one word that this is, if it is one.
+    #[must_use]
+    pub fn as_word(&self) -> Option<&'a str> {
+        match self.clone().only()? {
+            Value::Token(TokenKind::Ident(word)) => Some(word),
+            _ => None,
+        }
     }
 
     /// The one value there is, without white space around it.

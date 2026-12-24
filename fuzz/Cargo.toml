@@ -54,3 +54,10 @@ path = "fuzz_targets/css_media.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "css_cascade"
+path = "fuzz_targets/css_cascade.rs"
+test = false
+doc = false
+bench = false

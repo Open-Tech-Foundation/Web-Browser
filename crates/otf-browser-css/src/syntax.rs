@@ -232,15 +232,15 @@ impl<'a> Values<'a> {
             return None;
         }
         let (mut value, _) = rest.split_at(end);
-        while let Some((
-            Token {
-                kind: TokenKind::Whitespace,
-                ..
-            },
-            before,
-        )) = value.tokens.split_last()
-        {
-            value.tokens = before;
+        // There can be white space before `!important`. There is none otherwise, but
+        // the last value can be brackets that the end of the text closed, with white
+        // space in them.
+        if important {
+            while let Some((last, before)) = value.tokens.split_last()
+                && last.kind == TokenKind::Whitespace
+            {
+                value.tokens = before;
+            }
         }
         Some(Declaration {
             name,

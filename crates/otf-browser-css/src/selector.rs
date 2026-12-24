@@ -69,12 +69,60 @@ impl Selector {
         self.specificity
     }
 
+    /// Something that every element it matches has, to find the selectors that may
+    /// match an element without asking all.
+    #[must_use]
+    pub fn key(&self) -> Key<'_> {
+        let mut key = Key::Any;
+        for simple in self
+            .compounds
+            .last()
+            .iter()
+            .flat_map(|compound| &compound.simple)
+        {
+            let next = match simple {
+                Simple::Id(id) => Key::Id(id),
+                Simple::Class(class) => Key::Class(class),
+                Simple::Name(name) => Key::Name {
+                    written: &name.written,
+                    lower: &name.lower,
+                },
+                // No deeper than `MAX_DEPTH`.
+                Simple::Is(list) => match &*list.selectors {
+                    [only] => only.key(),
+                    _ => Key::Any,
+                },
+                _ => Key::Any,
+            };
+            key = key.min(next);
+        }
+        key
+    }
+
     /// Which part of the elements that match it is for, if not the elements
     /// themselves.
     #[must_use]
     pub fn pseudo_element(&self) -> Option<PseudoElement> {
         self.pseudo_element
     }
+}
+
+/// See [`Selector::key`]. The first are those that fewest elements have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Key<'a> {
+    /// An ID.
+    Id(&'a str),
+    /// A class.
+    Class(&'a str),
+    /// A name.
+    Name {
+        /// As it is, for elements that are not HTML.
+        written: &'a str,
+        /// In lower case, for HTML.
+        lower: &'a str,
+    },
+    /// Nothing that is known.
+    Any,
 }
 
 /// How specific a selector is. The greater wins.
@@ -227,7 +275,7 @@ pub(crate) enum Case {
 }
 
 /// Parts of an element, or next to it, that have a style of their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum PseudoElement {
     /// `::before`.
