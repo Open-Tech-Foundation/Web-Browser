@@ -15,8 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.dont_write_bytecode = True
 import wpt
+from wpt import STRING, unquote, without_comments
 
-STRING = r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\$])*`)"""
 SHADOW = "needs shadow trees, which only scripts make so far"
 # What we do not support, by what is in a selector. All of it is then not valid, as
 # the standard asks, so tests that expect that are kept.
@@ -28,21 +28,6 @@ UNSUPPORTED = [(re.compile(pattern), reason) for pattern, reason in [
 SCRIPTED = "asks for elements that a script adds"
 
 left_out = Counter()
-
-
-def unquote(text):
-    """The value of a string of JavaScript."""
-    text = text[1:-1]
-    simple = {"n": "\n", "t": "\t", "r": "\r", "f": "\f", "b": "\b", "v": "\v", "0": "\0", "\n": ""}
-
-    def one(match):
-        code = match[1] or match[2]
-        return chr(int(code, 16)) if code else simple.get(match[3], match[3])
-    return re.sub(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.|\n))", one, text)
-
-
-def without_comments(text):
-    return re.sub(rf"{STRING}|//[^\n]*|/\*.*?\*/", lambda m: m[1] or "", text, flags=re.S)
 
 
 # Each case is where it is from, a selector, and `invalid`, `valid` or what it matches.

@@ -139,6 +139,29 @@ impl<'a> Values<'a> {
         })
     }
 
+    /// The parts between commas, where nothing is one empty part, and so is nothing
+    /// after a last comma.
+    pub(crate) fn split_all(&self) -> impl Iterator<Item = Self> + use<'a> {
+        let mut rest = Some(self.clone());
+        std::iter::from_fn(move || {
+            let values = rest.take()?;
+            let (part, mut after) =
+                values.split_at(values.position_of(|kind| *kind == TokenKind::Comma));
+            if after.next().is_some() {
+                rest = Some(after);
+            }
+            Some(part)
+        })
+    }
+
+    /// The one value there is, without white space around it.
+    pub(crate) fn only(mut self) -> Option<Value<'a>> {
+        self.skip_whitespace();
+        let value = self.next()?;
+        self.skip_whitespace();
+        self.is_empty().then_some(value)
+    }
+
     /// Where the first token is that is in no brackets and is wanted, or the end.
     pub(crate) fn position_of(&self, wanted: impl Fn(&TokenKind) -> bool) -> usize {
         let mut index = 0_usize;

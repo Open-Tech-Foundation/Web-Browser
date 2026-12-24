@@ -1,4 +1,4 @@
-//! Reads CSS, and matches its selectors.
+//! Reads CSS, matches its selectors and answers its media queries.
 //!
 //! [`Source`] turns text into tokens, once. All else are views of those: the
 //! [rules](Values::rules) of a style sheet, the [contents](Values::contents) of a
@@ -8,6 +8,8 @@
 //!
 //! A [`SelectorList`] tells which elements a rule is for. It asks them through
 //! [`Element`], so it does not know what a document is made of.
+//!
+//! A [`Device`] answers media queries, mostly with what is the same for every user.
 //!
 //! Which properties and at-rules there are, and which rule wins, is not known here.
 //! It does no I/O.
@@ -30,6 +32,8 @@
 #![forbid(unsafe_code)]
 
 mod matching;
+mod math;
+mod media;
 mod nth;
 mod selector;
 mod selector_parser;
@@ -39,6 +43,8 @@ mod tokenizer;
 mod values;
 
 pub use matching::{Context, Element};
+pub use math::{FontSizes, Units};
+pub use media::{Contrast, Device, MediaAnswer};
 pub use nth::Nth;
 pub use selector::{Direction, Parent, PseudoElement, Selector, SelectorList, Specificity, State};
 pub use syntax::{

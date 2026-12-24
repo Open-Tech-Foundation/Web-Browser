@@ -119,7 +119,10 @@ without its own styling.
   the HTML parser was
 - [x] `otf-browser-css`: selectors, with their fuzz target, and `otf-browser-style`
   answering them from the document. Built early too
-- [ ] `otf-browser-css`: media queries, `@namespace`
+- [x] `otf-browser-css`: media queries, with their fuzz target, and `calc()` with the
+  functions that give the same result on every machine
+- [ ] `otf-browser-css`: `@namespace`; `sin()`, `pow()` and the like, with our own code,
+  since those of the system differ and would tell machines apart
 - [ ] `otf-browser-style`: cascade, layers, nesting, custom properties, `calc()`,
   inheritance
 - [ ] `otf-browser-dom` lists what changed, for incremental style

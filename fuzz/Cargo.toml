@@ -47,3 +47,10 @@ path = "fuzz_targets/css_selectors.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "css_media"
+path = "fuzz_targets/css_media.rs"
+test = false
+doc = false
+bench = false

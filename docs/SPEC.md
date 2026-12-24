@@ -91,6 +91,7 @@ Documents must be UTF-8 ([D26](DECISIONS.md#d26-utf-8-only)).
 
 `:empty` does not match an element with white space in it. Selectors 4 says it should,
 but Web Platform Tests expect otherwise. `@namespace` is not supported yet.
+Media features that are only drafts, and those of one vendor, count as unknown.
 
 ### 2.3 JavaScript (stage 2)
 
@@ -195,6 +196,7 @@ size class, gets the same answers on every machine.
 | Clock | Coarse, the same steps for everyone |
 | Visited links | Never told: `:visited` matches nothing, and every link matches `:link` |
 | Language, user agent | One fixed value each ([Q2](DECISIONS.md#open-questions)) |
+| Pointer, screen quality, display mode | A mouse that can hover, a standard colour screen, and a browser window, also with a touch screen or in full screen |
 | Colour scheme, reduced motion, contrast | Fixed defaults; the user may share the real one, per site |
 | Processor, memory, GPU, battery, sensors, devices | Not available, or one fixed value |
 | Network (TLS and HTTP/2 settings, header order) | The same for every user |
@@ -345,7 +347,7 @@ builds each part.
 |---|---|
 | Response size, header size, redirects, open connections | M3 |
 | DOM nodes: 1,000,000. Elements open inside each other: 1,024. Attributes added to an element by later tags: until it has 1,000. Attributes copied for unclosed formatting: 64 MiB | M4 |
-| Selectors inside each other, by functions or nested rules: 32 | M5 |
+| Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

@@ -104,7 +104,8 @@ impl<'p> Scope<'p> {
 
     /// Selectors of which each must be valid.
     fn list(self, values: &Values<'_>, start: Start) -> Option<SelectorList> {
-        let selectors: Option<Vec<Selector>> = split(values)
+        let selectors: Option<Vec<Selector>> = values
+            .split_all()
             .map(|part| self.selector(part, start))
             .collect();
         SelectorList::new(selectors?)
@@ -116,7 +117,8 @@ impl<'p> Scope<'p> {
             return None;
         }
         SelectorList::new(
-            split(values)
+            values
+                .split_all()
                 .filter_map(|part| self.selector(part, Start::Compound))
                 .collect(),
         )
@@ -304,8 +306,9 @@ impl<'p> Scope<'p> {
                 );
             }
             "lang" => {
-                let ranges: Option<Vec<Box<str>>> = split(&inside)
-                    .map(|range| match only(range)? {
+                let ranges: Option<Vec<Box<str>>> = inside
+                    .split_all()
+                    .map(|range| match range.only()? {
                         Value::Token(TokenKind::Ident(range) | TokenKind::String(range)) => {
                             Some(range.clone())
                         }
@@ -315,7 +318,7 @@ impl<'p> Scope<'p> {
                 draft.push(Simple::Lang(ranges?.into()), Specificity::CLASS);
             }
             "dir" => {
-                let Value::Token(TokenKind::Ident(direction)) = only(inside)? else {
+                let Value::Token(TokenKind::Ident(direction)) = inside.only()? else {
                     return None;
                 };
                 let simple = match direction.to_ascii_lowercase().as_str() {
@@ -351,7 +354,7 @@ impl<'p> Scope<'p> {
                     };
                     specificity = Specificity::default();
                     let mut any = false;
-                    for mut part in split(&inside) {
+                    for mut part in inside.split_all() {
                         let mut inner = Draft::default();
                         inner.begin(Combinator::Descendant);
                         part.skip_whitespace();
@@ -428,29 +431,6 @@ fn pseudo_class(name: &str, draft: &mut Draft) -> Option<()> {
     };
     draft.push(simple, Specificity::CLASS);
     Some(())
-}
-
-/// The parts between commas. Unlike [`Values::split_commas`], nothing is one empty
-/// part, and so is nothing after a last comma.
-fn split<'a>(values: &Values<'a>) -> impl Iterator<Item = Values<'a>> + use<'a> {
-    let mut rest = Some(values.clone());
-    std::iter::from_fn(move || {
-        let values = rest.take()?;
-        let (part, mut after) =
-            values.split_at(values.position_of(|kind| *kind == TokenKind::Comma));
-        if after.next().is_some() {
-            rest = Some(after);
-        }
-        Some(part)
-    })
-}
-
-/// The one value there is, without white space around it.
-fn only(mut values: Values<'_>) -> Option<Value<'_>> {
-    values.skip_whitespace();
-    let value = values.next()?;
-    values.skip_whitespace();
-    values.is_empty().then_some(value)
 }
 
 fn take_combinator(values: &mut Values<'_>) -> Option<Combinator> {

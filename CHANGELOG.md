@@ -20,3 +20,6 @@
   match, also in nested rules. A budget ends those that ask for too much work, and
   `:visited` never matches, so that a page cannot learn where the user has been.
   They pass the selector tests of Web Platform Tests that need no scripts.
+- Media queries, and `calc()` in them. Most answers are the same for every user, so
+  that a page cannot tell machines apart by them. They pass the tests of Web Platform
+  Tests that we can read without running scripts.
