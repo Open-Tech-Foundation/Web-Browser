@@ -27,6 +27,7 @@
   `@supports`, `!important`, `revert` and custom properties. A budget ends style
   sheets that ask for too much work. It passes the tests of Web Platform Tests that we
   can read without running scripts.
+- A proposed [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes and
   alignment, with their shorthands, logical properties, `calc()` with percentages, and
   colours. The browser has its own style sheet for HTML. The rest, such as grids and

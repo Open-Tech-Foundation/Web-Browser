@@ -145,16 +145,19 @@ pass, and unsupported CSS on the saved pages is counted and ranked.
 
 ## M6: Layout
 
-The dedicated engine. Its design is written and approved first.
+The dedicated engine, in this order. Its design is in
+[ARCHITECTURE §8](ARCHITECTURE.md#8-layout-engine), and is approved first.
 
-- [ ] Box tree, fixed-point positions, read-only results
-- [ ] Block and inline in full: margins, floats, line breaking, both directions
+- [ ] Box tree, positions, blocks and margins; kept answers, limits, and the test with
+  random changes
+- [ ] The runner for Web Platform Tests that state positions in the page
+- [ ] Lines and floats, both directions, with the stand-in for text
+- [ ] Fonts: one line at a time (upstream). Then real text
 - [ ] Positioning, sticky, overflow and nested scrolling
 - [ ] Flexbox
 - [ ] Grid
 - [ ] Tables
-- [ ] Incremental layout, compared with a full recalculation
-- [ ] Limits for deep and very large pages
+- [ ] Pages made to be deep, wide or slow
 
 *Done when:* the chosen Web Platform Tests for each part pass; random changes give
 the same result as a full layout; and a page made to be as deep and wide as possible

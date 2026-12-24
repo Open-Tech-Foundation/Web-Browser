@@ -207,6 +207,43 @@ write.
 
 ---
 
+## Proposed
+
+## D34: How the layout engine works
+2026-12-24. ARCHITECTURE §8. In short: boxes and fragments are separate; every kind of
+layout answers one question, *this box in this room*, and the answers are kept; the
+functions are `async`, so that depth uses the heap and not the stack; positions are whole
+numbers of 1/64 pixels; and Fonts gives text one line at a time.
+*Rejected:*
+- Positions written into the boxes. It is simpler, but then nothing can be kept,
+  compared or trusted after a change.
+- Ordinary recursion with a limit on depth. Real pages would have to fit in the stack of
+  the smallest machine, and a mistake in the limit ends the process.
+- Each kind of layout as a state machine written by hand. It does the same as `async`,
+  but flexboxes and grids would be very hard to read and check.
+- Our own line breaking. ARCHITECTURE §4 has it as ours, from before Fonts had it.
+- An outside layout crate. D5 asks for our own, and text, floats and updates must work
+  as one.
+
+*Cost:* one allocation for each box that is laid out; and Fonts must change before real
+text can flow around floats.
+
+## D35: Scrollbars take no room
+2026-12-24. They lie over the page, as on phones and on macOS by default. If they took
+room, their width would be one more thing to measure, and a page would have to be laid
+out again when one appears.
+*Rejected:* scrollbars beside the page, of one fixed width for all.
+*Cost:* they can cover the edge of the page, so they must stay easy to see and to grab.
+`scrollbar-gutter` has no effect.
+
+## D36: Ruby text in stage 2
+2026-12-24. The small reading aids above Chinese and Japanese characters. Until then
+they stand in the line, after the word, in the brackets that pages provide for this.
+*Rejected:* leaving it out, which makes many Japanese pages hard to read; and stage 1,
+which has enough to do.
+
+---
+
 ## Open questions
 
 Each must be decided by the maintainer before the milestone that needs it.

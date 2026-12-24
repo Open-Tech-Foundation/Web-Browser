@@ -153,6 +153,7 @@ Each needs the approval of that project before it starts.
 | Project | Change | Needed by |
 |---|---|---|
 | Typeset | Move its private painter into a crate, such as `otf-typeset-paint` | M1 |
+| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width (proposed, D34) | M6 |
 | ES-Runtime | Split its HTTP protocol code and client into an OTF **HTTP** project, without its own error types, permissions and `User-Agent` | M3 |
 | es-engine | Promises, modules, RegExp, typed arrays, host objects, and more | M12 |
 | New: access kit | Screen reader support for native OTF programs | M10 |
@@ -315,3 +316,122 @@ messages, input ─> parse ─> scripts ─> style ─> layout ─> paint ─> p
   and layout then run early.
 - Parsing and scripts stop after a slice of time, so that input is never kept
   waiting.
+
+## 8. Layout engine
+
+> **Proposed** in [D34](DECISIONS.md#d34-how-the-layout-engine-works). Nothing here is
+> built until it is accepted.
+
+`otf-browser-layout` turns styled elements into boxes with positions. What it may know
+is in [§7.2](#72-page-process).
+
+### 8.1 Three trees
+
+```text
+DOM + styles ─> boxes ─> fragments ─> paint, hit testing, positions for scripts
+                  what is there   where it is
+```
+
+| Tree | Holds | Changes when |
+|---|---|---|
+| **DOM, styles** | Elements and computed values. Not ours | The page changes |
+| **Boxes** | One for each thing to lay out, with the anonymous ones CSS adds, list markers, and text with its white space already collapsed | An element's kind of box or its text changes |
+| **Fragments** | Position in the parent, size, baseline, and how far the contents reach | Something it depends on changes |
+
+- Fragments are never changed once made. A box can have several: an inline box on
+  three lines has three. Columns and printed pages can later use the same.
+- An element that is not laid out like the others is described by `page`, not by its
+  name: *replaced*, with a size and a ratio; *line break*; *table cell*, with its spans.
+
+### 8.2 One question
+
+Every kind of layout answers the same question, and depends on nothing else:
+
+```text
+(box, room) ─> fragment
+```
+
+*Room* is all that a box may know of what is around it: the space there is, which
+sizes are already fixed, what percentages are of, whether only the smallest or largest
+useful size is wanted, and the floats and margins that reach in.
+
+| Kind | Lays out |
+|---|---|
+| Block | Blocks below each other, margins that collapse, floats |
+| Inline | Lines of text, inline boxes, and boxes in a line |
+| Flex, grid, table | Their items, asking each item the same question |
+| Positioned | Absolute and fixed boxes, once the box they refer to is finished |
+| Replaced | Images and the like |
+
+- The same question has the same answer, so answers are kept, a few for each box. That
+  makes updates quick. It also keeps nested flexboxes, which ask for sizes
+  before they place anything, from doubling the work at each level.
+- Kinds are written in terms of *inline* and *block* direction, not left and top. One
+  place turns them into left and top. Right-to-left needs that now, vertical writing
+  later.
+- Where a block goes can depend on margins inside it, and floats depend on where it
+  goes. Such a block is laid out with a guess and, if that was wrong, once more with the
+  place given. Inside the second time there is nothing left to guess.
+
+### 8.3 Depth without recursion
+
+Layout is recursive by nature, and R6 forbids recursion that a page controls. So each
+kind is an `async` function, and asking a child is an `.await`. A small loop in the
+crate runs them one at a time, from a list on the heap. The code reads like ordinary
+recursion, while depth uses heap memory, which has a limit, and not the stack. Nothing
+runs at the same time, no outside crate is needed, and no `unsafe`.
+
+Freeing the trees goes through a list as well.
+
+### 8.4 Numbers
+
+- A position is a whole number of 1/64 pixels in 32 bits. What is too large stops at
+  the end of the range, which is the largest length [SPEC §11](SPEC.md#11-limits)
+  allows.
+- Percentages and `calc()` are computed in `f64` and rounded once. Widths of text are
+  rounded once, when they come in.
+- Shares of a row, as in flexboxes, are rounded so that they add up to the whole.
+
+### 8.5 Text
+
+The trait `TextMeasure` has three questions: *prepare* this paragraph; what are its
+smallest and largest widths; and *the next line*, from here, in this much room.
+
+Beside a float every line can have another width. Fonts sets a whole paragraph in one
+width, so it needs a change: prepare once, then give one line at a time
+([§3.2](#32-work-needed-in-other-otf-projects)). Where a line may break, shaping, order
+and the edges of inline boxes stay with Fonts; placing lines and floats is ours.
+
+Until then, and in most tests, a stand-in with letters of one width answers.
+
+### 8.6 Scrolling and transforms
+
+Neither is layout. A fragment says how far its contents reach, and what limits a
+`sticky` box. `page` keeps how far each box is scrolled, and paint and hit testing apply
+it. So scrolling never lays anything out.
+
+Scrollbars lie over the page and take no room
+([D35](DECISIONS.md#d35-scrollbars-take-no-room)).
+
+### 8.7 Updates
+
+The table of properties in `style` says for each one what a change needs: **new boxes**,
+**layout**, or **drawing** only. A changed box forgets its answers, and so do those
+around it. All others still have theirs, and are asked again only if their room changed.
+
+A test makes random changes to random pages, and compares each result with a layout from
+nothing. It exists from the first kind of layout on.
+
+### 8.8 Limits
+
+Each update has a budget of work, counted in questions, lines and tracks of grids, and
+never in time, which would differ between machines (R9). Boxes, fragments and kept
+answers have limits too. Reaching one stops the page with an explanation.
+
+### 8.9 Left for later
+
+- **Several processors.** The answers depend on nothing hidden, so it is possible.
+- **Container queries** need sizes before styles, against the order in
+  [§7.5](#75-one-update-of-a-page). They get a design of their own in stage 2.
+- **Columns and printing** split a box over several fragments, for which §8.1 leaves
+  room.
