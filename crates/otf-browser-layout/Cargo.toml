@@ -1,0 +1,17 @@
+[package]
+name = "otf-browser-layout"
+description = "Where each box of a page goes in OTF Web Browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+otf-browser-dom.workspace = true
+otf-browser-style.workspace = true
+
+[lints]
+workspace = true

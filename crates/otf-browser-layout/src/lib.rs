@@ -1,0 +1,58 @@
+//! Works out where each box of a page goes.
+//!
+//! A [`Layout`] holds the *boxes*: what there is to lay out, made from the document and
+//! its styles, which come in through a [`Source`]. Running it gives *fragments*: where
+//! everything is. A [`Fragment`] is never changed once it is made.
+//!
+//! Every kind of layout answers one question: what does this box come to, in this much
+//! room? Answers are kept, so that after a [`Change`] only what it affects is laid out
+//! again. The design is in `docs/ARCHITECTURE.md` §8.
+//!
+//! So far there are blocks and images. Lines of text take no room yet, floating and
+//! absolutely positioned boxes are left out, and flexboxes, grids and tables are laid
+//! out as blocks.
+//!
+//! It knows no names of elements and no colours, and does no I/O.
+
+#![forbid(unsafe_code)]
+
+mod block;
+mod boxes;
+mod build;
+mod engine;
+mod fragment;
+mod length;
+mod replaced;
+mod sizes;
+mod white_space;
+
+pub use boxes::{BoxId, BoxTree, LayoutBox, Natural, Source, Special};
+pub use build::Change;
+pub use engine::Layout;
+pub use fragment::{Fragment, Placed};
+pub use length::{Length, Point, Sides, Size};
+
+use std::fmt;
+
+/// The page asks for more than it may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitReached {
+    /// More than 2,000,000 boxes.
+    Boxes,
+    /// More than 16,384 boxes inside each other.
+    Depth,
+    /// More work than was given.
+    Work,
+}
+
+impl fmt::Display for LimitReached {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Boxes => "the page has too many boxes",
+            Self::Depth => "the page has too many boxes inside each other",
+            Self::Work => "the layout of the page takes too much work",
+        })
+    }
+}
+
+impl std::error::Error for LimitReached {}

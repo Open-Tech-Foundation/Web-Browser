@@ -1,0 +1,90 @@
+//! Tells where the boxes of pages are, for `scripts/check-chrome.py`.
+//!
+//! Each line of the input is a page in hexadecimal, for a window of 800 by 600 pixels.
+//! Each line of the output has the place and size of each element with an ID, as
+//! `id x y width height`, with `;` between them.
+
+#![forbid(unsafe_code)]
+
+use std::error::Error;
+use std::io::{BufWriter, Write, stdin, stdout};
+
+use otf_browser_css::{Contrast, Device, FontSizes, Units};
+use otf_browser_layout::{Fragment, Layout, Length, Natural, Size, Source, Special};
+use otf_browser_page::{parse_document, special, style_all};
+use otf_browser_style::{PageState, Rules, StyleSheet};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut out = BufWriter::new(stdout().lock());
+    for line in stdin().lines() {
+        let line = line?;
+        let bytes: Result<Vec<u8>, _> = line
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| u8::from_str_radix(&String::from_utf8_lossy(pair), 16))
+            .collect();
+        writeln!(out, "{}", positions(&String::from_utf8(bytes?)?)?)?;
+    }
+    Ok(out.flush()?)
+}
+
+fn positions(html: &str) -> Result<String, Box<dyn Error>> {
+    let document = parse_document(html)?;
+    let font = FontSizes::assumed(16.0);
+    let device = Device {
+        units: Units {
+            font,
+            root_font: font,
+            width: 800.0,
+            height: 600.0,
+        },
+        pixel_ratio: 1.0,
+        is_dark: false,
+        reduces_motion: false,
+        contrast: Contrast::Any,
+        has_scripts: true,
+    };
+    let sheets = [StyleSheet::user_agent()];
+    let rules = Rules::new(&sheets, &device);
+    let styles = style_all(&document, &PageState::default(), &rules, 1_000_000_000)?;
+    let source = Source {
+        document: &document,
+        style: &|node| styles.get(&node),
+        // An image is as large as its picture says that it is.
+        special: &|node| {
+            let element = document.element(node)?;
+            if !element.is_html("canvas") {
+                return special(&document, node);
+            }
+            let size = |name| element.attribute(name)?.parse::<f64>().ok();
+            let (width, height) = (size("width"), size("height"));
+            let ratio = width.zip(height).map(|(width, height)| width / height);
+            Some(Special::Replaced(Natural {
+                width,
+                height,
+                ratio,
+            }))
+        },
+    };
+    let mut layout = Layout::new(&source)?;
+    let window = Size {
+        width: Length::from_px(800.0),
+        height: Length::from_px(600.0),
+    };
+    let fragment = layout.run(window, 1_000_000)?;
+    let mut found = Vec::new();
+    let mut rest: Vec<(Length, Length, &Fragment)> = vec![(Length::ZERO, Length::ZERO, &fragment)];
+    while let Some((x, y, fragment)) = rest.pop() {
+        let node = layout.boxes().get(fragment.source).and_then(|b| b.node);
+        let id = node.and_then(|node| document.element(node)?.attribute("id"));
+        if let Some(id) = id {
+            let place = [x, y, fragment.size.width, fragment.size.height].map(Length::to_px);
+            let [x, y, width, height] = place;
+            found.push(format!("{id} {x} {y} {width} {height}"));
+        }
+        for child in &fragment.children {
+            rest.push((x + child.at.x, y + child.at.y, &child.fragment));
+        }
+    }
+    Ok(found.join(";"))
+}

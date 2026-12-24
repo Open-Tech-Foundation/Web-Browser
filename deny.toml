@@ -24,6 +24,7 @@ allow = [
     "otf-browser-css",
     "otf-browser-dom",
     "otf-browser-html",
+    "otf-browser-layout",
     "otf-browser-os",
     "otf-browser-page",
     "otf-browser-style",

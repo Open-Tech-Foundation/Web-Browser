@@ -1,8 +1,9 @@
 //! The page process: it runs the engines, in order, and knows no rule of HTML, CSS
 //! or layout itself.
 //!
-//! So far it joins two of them: the parser of `otf-browser-html` builds the
-//! document of `otf-browser-dom`.
+//! So far: the parser of `otf-browser-html` builds the document of `otf-browser-dom`,
+//! `otf-browser-style` gives each element a [style](style_all), and
+//! `otf-browser-layout` takes both, and is told what is [`special`].
 //!
 //! ```
 //! use otf_browser_page::parse_document;
@@ -18,8 +19,12 @@ mod dom_sink;
 
 pub use dom_sink::DomSink;
 
-use otf_browser_dom::Document;
+use std::collections::HashMap;
+
+use otf_browser_dom::{Document, NodeId};
 use otf_browser_html::{LimitReached, Options, Parser};
+use otf_browser_layout::Special;
+use otf_browser_style::{Cascade, Page, PageState, Rules, Style, WorkLimit};
 
 /// How many nodes a document may have, those not in the tree included.
 pub const MAX_NODES: usize = 1_000_000;
@@ -36,4 +41,34 @@ pub fn parse_document(html: &str) -> Result<Document, LimitReached> {
     parser.finish();
     parser.run(usize::MAX)?;
     Ok(parser.into_sink().into_document())
+}
+
+/// The style of every element. `work` is how much may be done for each.
+///
+/// # Errors
+///
+/// [`WorkLimit`].
+pub fn style_all(
+    document: &Document,
+    state: &PageState,
+    rules: &Rules<'_>,
+    work: u64,
+) -> Result<HashMap<NodeId, Style>, WorkLimit> {
+    let page = Page::new(document, state);
+    let mut cascade = Cascade::new(rules, work);
+    let mut styles: HashMap<NodeId, Style> = HashMap::new();
+    for (node, _) in document.descendants(document.root()) {
+        if let Some(element) = page.element(node) {
+            let parent = document.parent(node).and_then(|parent| styles.get(&parent));
+            let style = cascade.style(element, parent)?;
+            styles.insert(node, style);
+        }
+    }
+    Ok(styles)
+}
+
+/// What an element is for the layout, if it is not laid out as its style alone says.
+#[must_use]
+pub fn special(document: &Document, node: NodeId) -> Option<Special> {
+    (document.element(node)?.is_html("br")).then_some(Special::LineBreak)
 }

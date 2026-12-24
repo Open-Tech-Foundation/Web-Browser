@@ -10,6 +10,7 @@ members = [
     "crates/otf-browser-css",
     "crates/otf-browser-dom",
     "crates/otf-browser-html",
+    "crates/otf-browser-layout",
     "crates/otf-browser-os",
     "crates/otf-browser-page",
     "crates/otf-browser-style",
@@ -31,6 +32,7 @@ publish = false
 otf-browser-css = { path = "crates/otf-browser-css" }
 otf-browser-dom = { path = "crates/otf-browser-dom" }
 otf-browser-html = { path = "crates/otf-browser-html" }
+otf-browser-layout = { path = "crates/otf-browser-layout" }
 otf-browser-style = { path = "crates/otf-browser-style" }
 
 [workspace.lints.rust]

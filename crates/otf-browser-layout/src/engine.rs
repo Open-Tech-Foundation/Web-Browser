@@ -1,0 +1,336 @@
+//! Asks boxes what they come to, one at a time, and keeps the answers.
+//!
+//! Each answer is worked out by an `async` function, and asking for another one is an
+//! `.await`. [`Engine::run`] holds those that wait in a list. So a page can have many
+//! boxes inside each other without the stack growing.
+
+use std::cell::{Cell, RefCell};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+
+use crate::boxes::{BoxTree, Content};
+use crate::{BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, replaced, sizes};
+
+/// How many questions may wait for each other.
+const MAX_DEPTH: usize = 16_384;
+/// How many answers are kept for each box.
+const MAX_KEPT: usize = 4;
+
+/// All that a box may know of what is around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Room {
+    /// How wide the box can be, without its margins.
+    pub width: Length,
+    /// The width of what is around it, which percentages are of.
+    pub around_width: Length,
+    /// The same for the height, if that is known before the box is laid out.
+    pub around_height: Option<Length>,
+    /// Its size, borders included, if that is already decided.
+    pub decided_width: Option<Length>,
+    pub decided_height: Option<Length>,
+    /// The margins above it that can still collapse with some in it, its own included.
+    pub margins: Margins,
+}
+
+/// Margins that collapse with each other: the largest and the most negative one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Margins {
+    most: Length,
+    least: Length,
+}
+
+impl Margins {
+    pub fn add(&mut self, margin: Length) {
+        self.most = self.most.max(margin);
+        self.least = self.least.min(margin);
+    }
+
+    /// How far they push.
+    pub fn length(self) -> Length {
+        self.most + self.least
+    }
+}
+
+/// What a box comes to.
+#[derive(Clone, Debug)]
+pub(crate) struct Answer {
+    pub fragment: Arc<Fragment>,
+    /// How far its top edge is below where the room began. There is none if nothing in
+    /// it keeps the margins above and below it apart.
+    pub top: Option<Length>,
+    /// The margins at its end that can still collapse with those that follow. If there is
+    /// no `top`, those above are in it.
+    pub margins: Margins,
+}
+
+/// How wide what is in a box is, without the padding and borders of the box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Widths {
+    /// The least that it fits in.
+    pub least: Length,
+    /// What it takes if there is room for all of it.
+    pub most: Length,
+}
+
+/// The answers of a box.
+#[derive(Debug, Default)]
+pub(crate) struct Kept {
+    widths: Option<Widths>,
+    /// The last one is the newest.
+    answers: Vec<(Room, Answer)>,
+    /// The last batch of changes in which they were thrown away.
+    forgotten: u64,
+}
+
+/// The boxes of a page, and where they are.
+#[derive(Debug)]
+pub struct Layout {
+    boxes: BoxTree,
+    kept: Vec<Kept>,
+    /// Counts how often boxes were made.
+    built: u64,
+    /// Counts the batches of changes.
+    batch: u64,
+}
+
+impl Layout {
+    /// Makes the boxes of a page.
+    ///
+    /// # Errors
+    ///
+    /// [`LimitReached::Boxes`].
+    pub fn new(source: &Source<'_>) -> Result<Self, LimitReached> {
+        Ok(Self {
+            boxes: BoxTree::new(source)?,
+            kept: Vec::new(),
+            built: 1,
+            batch: 0,
+        })
+    }
+
+    /// The boxes, which the fragments name.
+    #[must_use]
+    pub fn boxes(&self) -> &BoxTree {
+        &self.boxes
+    }
+
+    /// Follows changes of the document and the styles.
+    ///
+    /// # Errors
+    ///
+    /// [`LimitReached::Boxes`]. After that the layout is of no use.
+    pub fn change(&mut self, source: &Source<'_>, changes: &[Change]) -> Result<(), LimitReached> {
+        self.batch = self.batch.saturating_add(1);
+        let outdated = self.boxes.change(source, changes, &mut self.built)?;
+        for id in &outdated.made {
+            if let Some(kept) = kept_mut(&mut self.kept, *id) {
+                *kept = Kept::default();
+            }
+        }
+        for id in outdated.boxes {
+            let mut next = Some(id);
+            while let Some(id) = next {
+                if let Some(kept) = kept_mut(&mut self.kept, id) {
+                    if kept.forgotten == self.batch {
+                        break;
+                    }
+                    *kept = Kept {
+                        forgotten: self.batch,
+                        ..Kept::default()
+                    };
+                }
+                next = self.boxes.get(id).and_then(|b| b.parent);
+            }
+        }
+        Ok(())
+    }
+
+    /// Lays the page out in a window. `work` is how many questions may be asked.
+    ///
+    /// The fragment is that of the window. The same page, window and styles always give
+    /// the same one, whatever was laid out before.
+    ///
+    /// # Errors
+    ///
+    /// [`LimitReached`].
+    pub fn run(&mut self, window: Size, work: u64) -> Result<Arc<Fragment>, LimitReached> {
+        self.kept.resize_with(self.boxes.boxes.len(), Kept::default);
+        let room = Room {
+            width: window.width,
+            around_width: window.width,
+            around_height: Some(window.height),
+            decided_width: Some(window.width),
+            decided_height: Some(window.height),
+            margins: Margins::default(),
+        };
+        let engine = Rc::new(Engine {
+            boxes: &self.boxes,
+            kept: RefCell::new(&mut self.kept),
+            next: RefCell::new(None),
+            answer: RefCell::new(None),
+            widths: Cell::new(None),
+            work: Cell::new(work),
+        });
+        engine.run(self.boxes.root, room)
+    }
+}
+
+fn kept_mut(kept: &mut [Kept], id: BoxId) -> Option<&mut Kept> {
+    kept.get_mut(usize::try_from(id.0).ok()?)
+}
+
+/// Works out one answer, and leaves it in the engine.
+type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
+
+/// What the functions of a layout share.
+pub(crate) struct Engine<'a> {
+    pub boxes: &'a BoxTree,
+    kept: RefCell<&'a mut Vec<Kept>>,
+    /// The question that was just asked.
+    next: RefCell<Option<Task<'a>>>,
+    /// The answer to the last question, if it was for a layout.
+    answer: RefCell<Option<Answer>>,
+    /// The same, if it was for widths.
+    widths: Cell<Option<Widths>>,
+    work: Cell<u64>,
+}
+
+/// How the functions hold it.
+pub(crate) type Cx<'a> = Rc<Engine<'a>>;
+
+impl<'a> Engine<'a> {
+    fn run(self: Rc<Self>, id: BoxId, room: Room) -> Result<Arc<Fragment>, LimitReached> {
+        let mut context = Context::from_waker(Waker::noop());
+        let mut waiting: Vec<Task<'a>> = vec![Box::pin(answer(Rc::clone(&self), id, room))];
+        while let Some(last) = waiting.last_mut() {
+            if last.as_mut().poll(&mut context).is_ready() {
+                waiting.pop();
+            } else if let Some(next) = self.next.take() {
+                if waiting.len() >= MAX_DEPTH {
+                    return Err(LimitReached::Depth);
+                }
+                waiting.push(next);
+            } else {
+                // It waits, and asked nothing: there was no work left for that.
+                return Err(LimitReached::Work);
+            }
+        }
+        let answer = self.answer.take().ok_or(LimitReached::Work)?;
+        Ok(answer.fragment)
+    }
+
+    /// Counts a question. False if there may be no more.
+    fn count(&self) -> bool {
+        let left = self.work.get().checked_sub(1);
+        self.work.set(left.unwrap_or(0));
+        left.is_some()
+    }
+
+    fn kept<T>(&self, id: BoxId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
+        kept_mut(&mut self.kept.borrow_mut(), id).map(read)
+    }
+}
+
+/// Lays a box out in a room.
+pub(crate) fn lay_out<'c, 'a>(cx: &'c Cx<'a>, id: BoxId, room: Room) -> LayOut<'c, 'a> {
+    LayOut {
+        cx,
+        id,
+        room,
+        is_asked: false,
+    }
+}
+
+/// See [`lay_out`].
+pub(crate) struct LayOut<'c, 'a> {
+    cx: &'c Cx<'a>,
+    id: BoxId,
+    room: Room,
+    is_asked: bool,
+}
+
+impl Future for LayOut<'_, '_> {
+    type Output = Answer;
+
+    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Answer> {
+        let (cx, id, room) = (self.cx, self.id, self.room);
+        if self.is_asked {
+            return cx.answer.take().map_or(Poll::Pending, Poll::Ready);
+        }
+        if !cx.count() {
+            return Poll::Pending;
+        }
+        let kept = cx.kept(id, |kept| {
+            let found = kept.answers.iter().find(|(other, _)| *other == room);
+            found.map(|(_, answer)| answer.clone())
+        });
+        if let Some(answer) = kept.flatten() {
+            return Poll::Ready(answer);
+        }
+        self.is_asked = true;
+        *cx.next.borrow_mut() = Some(Box::pin(answer(Rc::clone(cx), id, room)));
+        Poll::Pending
+    }
+}
+
+/// Asks how wide what is in a box is.
+pub(crate) fn widths<'c, 'a>(cx: &'c Cx<'a>, id: BoxId) -> AskWidths<'c, 'a> {
+    AskWidths {
+        cx,
+        id,
+        is_asked: false,
+    }
+}
+
+/// See [`widths`].
+pub(crate) struct AskWidths<'c, 'a> {
+    cx: &'c Cx<'a>,
+    id: BoxId,
+    is_asked: bool,
+}
+
+impl Future for AskWidths<'_, '_> {
+    type Output = Widths;
+
+    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Widths> {
+        let (cx, id) = (self.cx, self.id);
+        if self.is_asked {
+            return cx.widths.take().map_or(Poll::Pending, Poll::Ready);
+        }
+        if !cx.count() {
+            return Poll::Pending;
+        }
+        if let Some(widths) = cx.kept(id, |kept| kept.widths).flatten() {
+            return Poll::Ready(widths);
+        }
+        self.is_asked = true;
+        *cx.next.borrow_mut() = Some(Box::pin(work_out_widths(Rc::clone(cx), id)));
+        Poll::Pending
+    }
+}
+
+/// Works out what [`lay_out`] asks: this is where the kinds of layout are told apart.
+async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
+    let is_replaced = (cx.boxes.get(id)).is_some_and(|b| matches!(b.content, Content::Replaced(_)));
+    let answer = if is_replaced {
+        replaced::lay_out(&cx, id, room).await
+    } else {
+        block::lay_out(&cx, id, room).await
+    };
+    cx.kept(id, |kept| {
+        if kept.answers.len() >= MAX_KEPT {
+            kept.answers.remove(0);
+        }
+        kept.answers.push((room, answer.clone()));
+    });
+    *cx.answer.borrow_mut() = Some(answer);
+}
+
+/// Works out what [`widths`] asks.
+async fn work_out_widths(cx: Cx<'_>, id: BoxId) {
+    let widths = sizes::widths_inside(&cx, id).await;
+    cx.kept(id, |kept| kept.widths = Some(widths));
+    cx.widths.set(Some(widths));
+}

@@ -1,0 +1,172 @@
+use std::collections::HashMap;
+use std::ops::Range;
+
+use otf_browser_dom::{Document, NodeId};
+use otf_browser_style::values::{Display, Float, Inside, Overflow, Position};
+use otf_browser_style::{Computed, Style};
+
+/// What boxes are made from.
+#[derive(Clone, Copy)]
+pub struct Source<'a> {
+    /// The document.
+    pub document: &'a Document,
+    /// The style of each element. One without a style has no box, nor has what is in it.
+    pub style: &'a dyn Fn(NodeId) -> Option<&'a Style>,
+    /// What an element is, if it is not laid out as its style alone says.
+    pub special: &'a dyn Fn(NodeId) -> Option<Special>,
+}
+
+/// An element that is laid out in a way of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Special {
+    /// An image, or something else that comes from outside, and is of this size.
+    Replaced(Natural),
+    /// It ends the line.
+    LineBreak,
+}
+
+/// The size that something has on its own, in CSS pixels, so far as it has one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Natural {
+    /// Its width.
+    pub width: Option<f64>,
+    /// Its height.
+    pub height: Option<f64>,
+    /// Its width for a height of 1.
+    pub ratio: Option<f64>,
+}
+
+/// Names a box of a [`BoxTree`], as long as it exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BoxId(pub(crate) u32);
+
+/// Something to lay out.
+#[derive(Clone, Debug)]
+pub struct LayoutBox {
+    /// How it looks.
+    pub style: Computed,
+    /// The element that it is for. A box without one was only needed for the layout.
+    pub node: Option<NodeId>,
+    /// The box that has to be laid out again if this one is. For one in a line, that is
+    /// the one with the lines.
+    pub(crate) parent: Option<BoxId>,
+    pub(crate) content: Content,
+    /// The inline boxes in its lines, and in those of the boxes that it needed for them.
+    pub(crate) inlines: Vec<BoxId>,
+    /// Whether it is the window or the root element.
+    pub(crate) is_page: bool,
+    /// The last time of building when it was made or used.
+    pub(crate) built: u64,
+}
+
+/// What is in a box.
+#[derive(Clone, Debug)]
+pub(crate) enum Content {
+    /// Boxes below each other.
+    Blocks(Vec<BoxId>),
+    /// Text, and what stands between it.
+    Lines(Lines),
+    /// Something of a size of its own.
+    Replaced(Natural),
+    /// Part of the lines of the box around it. If a block has cut it, it is in several.
+    Inline,
+}
+
+/// What stands in lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Lines {
+    /// All the text, with white space collapsed.
+    pub text: String,
+    pub items: Vec<Item>,
+}
+
+/// One thing in a line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+    /// An inline box begins. If it is not the first piece, a block has cut it.
+    Open { id: BoxId, is_first: bool },
+    /// An inline box ends.
+    Close { id: BoxId, is_last: bool },
+    /// Text in the style of a box.
+    Text { id: BoxId, range: Range<usize> },
+    /// A box that stands in the line like a letter.
+    Atom(BoxId),
+    /// A floating or absolutely positioned box, whose place depends on the line.
+    Apart(BoxId),
+    /// The line ends here.
+    Break(BoxId),
+}
+
+impl Item {
+    pub(crate) fn id(&self) -> BoxId {
+        match self {
+            Self::Open { id, .. } | Self::Close { id, .. } | Self::Text { id, .. } => *id,
+            Self::Atom(id) | Self::Apart(id) | Self::Break(id) => *id,
+        }
+    }
+}
+
+/// All the boxes of a page.
+#[derive(Debug)]
+pub struct BoxTree {
+    pub(crate) boxes: Vec<Option<LayoutBox>>,
+    pub(crate) free: Vec<BoxId>,
+    pub(crate) by_node: HashMap<NodeId, BoxId>,
+    /// The window.
+    pub(crate) root: BoxId,
+}
+
+impl BoxTree {
+    /// A box, if there still is one.
+    #[must_use]
+    pub fn get(&self, id: BoxId) -> Option<&LayoutBox> {
+        self.boxes.get(usize::try_from(id.0).ok()?)?.as_ref()
+    }
+
+    pub(crate) fn get_mut(&mut self, id: BoxId) -> Option<&mut LayoutBox> {
+        self.boxes.get_mut(usize::try_from(id.0).ok()?)?.as_mut()
+    }
+
+    /// The box of an element.
+    #[must_use]
+    pub fn of(&self, node: NodeId) -> Option<BoxId> {
+        self.by_node.get(&node).copied()
+    }
+
+    /// How many there are.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.boxes.len().saturating_sub(self.free.len())
+    }
+}
+
+impl LayoutBox {
+    /// Whether it does not stand where the boxes before it end.
+    pub(crate) fn is_apart(&self) -> bool {
+        is_apart(&self.style)
+    }
+
+    /// Whether margins and floats end at its edge.
+    pub(crate) fn is_independent(&self) -> bool {
+        let boxes = &self.style.boxes;
+        let clips = |overflow| !matches!(overflow, Overflow::Visible | Overflow::Clip);
+        let is_flow = matches!(
+            boxes.display,
+            Display::Box {
+                inside: Inside::Flow,
+                ..
+            } | Display::Table(_)
+        );
+        matches!(self.content, Content::Replaced(_))
+            || self.is_page
+            || !is_flow
+            || clips(boxes.overflow_x)
+            || clips(boxes.overflow_y)
+            || self.is_apart()
+    }
+}
+
+pub(crate) fn is_apart(style: &Computed) -> bool {
+    style.boxes.float != Float::None
+        || matches!(style.boxes.position, Position::Absolute | Position::Fixed)
+}

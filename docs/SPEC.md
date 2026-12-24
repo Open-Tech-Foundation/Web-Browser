@@ -84,7 +84,7 @@ Documents must be UTF-8 ([D26](DECISIONS.md#d26-utf-8-only)).
 | Colours, gradients, borders, shadows, transforms, opacity, blend modes | 1 |
 | Web fonts (WOFF2, WOFF) | 1 |
 | Right-to-left text and logical properties | 1 |
-| Container queries, subgrid, multi-column, vertical writing modes | 2 |
+| Container queries, subgrid, multi-column, vertical writing modes, ruby text | 2 |
 | Transitions, animations | 2 |
 | Anchor positioning, view transitions, scroll-driven animations | 3 |
 | Vendor-prefixed properties | Never |
@@ -190,6 +190,7 @@ size class, gets the same answers on every machine.
 | Fonts | Only the fonts bundled with the browser, plus the page's own web fonts |
 | Page size | Rounded to fixed steps, with a margin around the page if needed |
 | Screen size, window position | The page size; position 0, 0 |
+| Scrollbars | They lie over the page and take no room. `scrollbar-gutter` has no effect |
 | Pixel ratio | 1 or 2 |
 | Drawing (canvas, text) | Identical output on every machine: drawn on the CPU |
 | Time zone | UTC |
@@ -351,6 +352,7 @@ builds each part.
 | Tokens in a value once its `var()` are replaced: 65,536. Custom properties that each need the next: 200 | M5 |
 | Lengths: 33,554,432 CSS pixels. Text: 10,000 CSS pixels high. What is more is cut to that, and stops nothing | M5 |
 | Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
+| Boxes: 2,000,000. Boxes inside each other: 16,384 | M6 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

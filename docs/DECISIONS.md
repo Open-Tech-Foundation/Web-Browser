@@ -205,10 +205,6 @@ layout engine, and an interface made for a second would only hide the first.
 *Cost:* data is passed on where a shared, changeable structure would be quicker to
 write.
 
----
-
-## Proposed
-
 ## D34: How the layout engine works
 2026-12-24. ARCHITECTURE §8. In short: boxes and fragments are separate; every kind of
 layout answers one question, *this box in this room*, and the answers are kept; the

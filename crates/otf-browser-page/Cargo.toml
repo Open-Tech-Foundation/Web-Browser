@@ -12,10 +12,11 @@ publish.workspace = true
 [dependencies]
 otf-browser-dom.workspace = true
 otf-browser-html.workspace = true
+otf-browser-layout.workspace = true
+otf-browser-style.workspace = true
 
 [dev-dependencies]
 otf-browser-css.workspace = true
-otf-browser-style.workspace = true
 
 [lints]
 workspace = true

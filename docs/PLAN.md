@@ -146,10 +146,10 @@ pass, and unsupported CSS on the saved pages is counted and ranked.
 ## M6: Layout
 
 The dedicated engine, in this order. Its design is in
-[ARCHITECTURE §8](ARCHITECTURE.md#8-layout-engine), and is approved first.
+[ARCHITECTURE §8](ARCHITECTURE.md#8-layout-engine).
 
-- [ ] Box tree, positions, blocks and margins; kept answers, limits, and the test with
-  random changes
+- [x] Box tree, positions, blocks and margins, images; kept answers, limits, and the
+  test with random changes; a comparison of random boxes with Chrome
 - [ ] The runner for Web Platform Tests that state positions in the page
 - [ ] Lines and floats, both directions, with the stand-in for text
 - [ ] Fonts: one line at a time (upstream). Then real text

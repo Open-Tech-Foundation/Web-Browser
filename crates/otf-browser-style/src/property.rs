@@ -115,6 +115,26 @@ macro_rules! properties {
                 }
             }
 
+            /// The style of a box that no element has, in one with this style.
+            #[must_use]
+            pub fn anonymous(&self) -> Self {
+                let mut style = Self::inherit(self);
+                style.border = Arc::clone(&NO_BORDER);
+                style
+            }
+
+            /// What has to be done if this style becomes the other one.
+            #[must_use]
+            pub fn impact(&self, new: &Self) -> Impact {
+                let mut impact = Impact::None;
+                $(if !Arc::ptr_eq(&self.$group, &new.$group) {
+                    $(if self.$group.$field != new.$group.$field {
+                        impact = impact.max(Property::$property.impact());
+                    })*
+                })*
+                impact
+            }
+
             /// The value of a property, as CSS writes it.
             #[must_use]
             pub fn show(&self, property: Property) -> String {
@@ -125,6 +145,61 @@ macro_rules! properties {
         }
     };
 }
+
+/// What has to be done after a change, the least first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Impact {
+    /// Nothing.
+    None,
+    /// Draw again, with everything in the same place.
+    Draw,
+    /// Lay out again.
+    Layout,
+    /// Make other boxes, and lay them out.
+    Boxes,
+}
+
+impl Property {
+    /// What has to be done if its value changes.
+    #[must_use]
+    pub fn impact(self) -> Impact {
+        match self {
+            Self::Color
+            | Self::BorderTopColor
+            | Self::BorderRightColor
+            | Self::BorderBottomColor
+            | Self::BorderLeftColor
+            | Self::BorderTopStyle
+            | Self::BorderRightStyle
+            | Self::BorderBottomStyle
+            | Self::BorderLeftStyle
+            | Self::BackgroundColor
+            | Self::Opacity
+            | Self::ZIndex
+            | Self::EmptyCells => Impact::Draw,
+            // The text in the boxes has its white space and case already changed.
+            Self::Display
+            | Self::Position
+            | Self::Float
+            | Self::WhiteSpaceCollapse
+            | Self::TextTransform
+            | Self::ListStyleType
+            | Self::ListStylePosition => Impact::Boxes,
+            _ => Impact::Layout,
+        }
+    }
+}
+
+/// A border without lines has no width, whatever the initial one is.
+static NO_BORDER: LazyLock<Arc<BorderBoxStyle>> = LazyLock::new(|| {
+    Arc::new(BorderBoxStyle {
+        top_width: Pixels(0.0),
+        right_width: Pixels(0.0),
+        bottom_width: Pixels(0.0),
+        left_width: Pixels(0.0),
+        ..BorderBoxStyle::default()
+    })
+});
 
 /// What every element has if nothing says otherwise.
 pub(crate) static INITIAL: LazyLock<Computed> = LazyLock::new(Computed::default);

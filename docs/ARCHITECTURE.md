@@ -153,7 +153,7 @@ Each needs the approval of that project before it starts.
 | Project | Change | Needed by |
 |---|---|---|
 | Typeset | Move its private painter into a crate, such as `otf-typeset-paint` | M1 |
-| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width (proposed, D34) | M6 |
+| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width | M6 |
 | ES-Runtime | Split its HTTP protocol code and client into an OTF **HTTP** project, without its own error types, permissions and `User-Agent` | M3 |
 | es-engine | Promises, modules, RegExp, typed arrays, host objects, and more | M12 |
 | New: access kit | Screen reader support for native OTF programs | M10 |
@@ -188,7 +188,7 @@ bytes ─> HTML parser ─> DOM ─> style ─> layout ─> paint ─> 2D-Engine
   tests compare the two.
 - **No recursion on page depth** in parsing, style, layout or freeing.
 - **Positions are fixed-point,** so rounding is the same on every machine.
-- **Text** is shaped by Fonts. Line breaking and boxes are ours.
+- **Text** is shaped and broken into lines by Fonts. Placing lines and boxes is ours.
 - **Scrolling** redraws the exposed part and copies the rest.
 
 Designed for from the start, even where they ship later: container queries,
@@ -319,11 +319,9 @@ messages, input ─> parse ─> scripts ─> style ─> layout ─> paint ─> p
 
 ## 8. Layout engine
 
-> **Proposed** in [D34](DECISIONS.md#d34-how-the-layout-engine-works). Nothing here is
-> built until it is accepted.
-
 `otf-browser-layout` turns styled elements into boxes with positions. What it may know
-is in [§7.2](#72-page-process).
+is in [§7.2](#72-page-process), and the reasons are in
+[D34](DECISIONS.md#d34-how-the-layout-engine-works).
 
 ### 8.1 Three trees
 

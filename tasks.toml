@@ -84,6 +84,11 @@ run = "python3 -I scripts/check-docs.py"
 [tasks."checks:test"]
 run = "python3 -I scripts/test-checks.py"
 
+# Where random boxes go, compared with Chrome. Needs Chrome or Chromium, so CI does not
+# run it.
+[tasks."chrome:check"]
+run = "python3 -I scripts/check-chrome.py"
+
 # Every fuzz target for 30 seconds, side by side. Needs a nightly toolchain and
 # cargo-fuzz.
 [tasks.fuzz]

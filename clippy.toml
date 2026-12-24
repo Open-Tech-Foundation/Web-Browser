@@ -4,3 +4,5 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
+# Lengths in layout stop at the end of their range, and cannot overflow.
+arithmetic-side-effects-allowed = ["length::Length", "otf_browser_layout::Length", "otf_browser_layout::length::Length"]
