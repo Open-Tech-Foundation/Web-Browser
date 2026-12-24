@@ -27,8 +27,9 @@
   `@supports`, `!important`, `revert` and custom properties. A budget ends style
   sheets that ask for too much work. It passes the tests of Web Platform Tests that we
   can read without running scripts.
-- The layout engine, so far for blocks, their margins, and images. After a change only
-  what it affects is laid out again. Nothing is drawn yet.
+- The layout engine, so far for blocks, their margins, images, and floating boxes
+  between blocks. After a change only what it affects is laid out again. Nothing is
+  drawn yet.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes and
   alignment, with their shorthands, logical properties, `calc()` with percentages, and

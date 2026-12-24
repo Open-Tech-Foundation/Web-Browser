@@ -5,6 +5,7 @@ use otf_browser_style::values::{self, AutoLength, BoxSizing, LengthPercentage, O
 
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{Cx, Room, Widths, widths};
+use crate::floats::{Side, cleared};
 use crate::{BoxId, Length, Sides, replaced};
 
 /// The padding and borders of a box.
@@ -167,7 +168,9 @@ pub(crate) async fn width(
         .map(|(ratio, height)| ratio.width(height, edges));
     let follows_height =
         from_height.is_some() && matches!(boxes.min_width, values::Size::Auto) && !scrolls(boxes);
+    let fits = room.fits && matches!(boxes.width, values::Size::Auto) && from_height.is_none();
     let needs_widths = follows_height
+        || fits
         || [&boxes.width, &boxes.min_width, &boxes.max_width]
             .into_iter()
             .any(depends_on_content);
@@ -179,6 +182,10 @@ pub(crate) async fn width(
     let width = from_height
         .or_else(|| read(&boxes.width, inside))
         .unwrap_or_else(|| {
+            if fits {
+                let content = with_ratio(inside, boxes, room, edges);
+                return content.most.min(fill.max(content.least));
+            }
             let (least, most) = limits_from_height(boxes, room, edges);
             fill.within(least, most)
         });
@@ -339,19 +346,55 @@ impl Height {
 /// How wide what is in a box is, without its padding and borders.
 pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId) -> Widths {
     let mut all = Widths::default();
-    if let Some(LayoutBox {
+    let Some(LayoutBox {
         content: Content::Blocks(blocks),
+        style,
         ..
     }) = cx.boxes.get(id)
-    {
-        for &block in blocks {
-            let Some(child) = cx.boxes.get(block).filter(|child| !child.is_apart()) else {
-                continue;
-            };
-            let widths = widths_outside(cx, block, child).await;
-            all.least = all.least.max(widths.least);
-            all.most = all.most.max(widths.most);
+    else {
+        return all;
+    };
+    let direction = style.direction.direction;
+    // How much the floating boxes take that can stand beside each other.
+    let (mut left, mut right) = (Length::ZERO, Length::ZERO);
+    for &block in blocks {
+        let Some(child) = cx.boxes.get(block).filter(|child| !child.is_positioned()) else {
+            continue;
+        };
+        let boxes = &child.style.boxes;
+        let (clears_left, clears_right) = cleared(boxes.clear, direction);
+        if clears_left {
+            left = Length::ZERO;
         }
+        if clears_right {
+            right = Length::ZERO;
+        }
+        let Widths { least, most } = widths_outside(cx, block, child).await;
+        all.least = all.least.max(least.or_zero());
+        match Side::new(boxes.float, direction) {
+            Some(Side::Left) => left += most.or_zero(),
+            Some(Side::Right) => right += most.or_zero(),
+            None => {
+                let most = if child.is_independent() {
+                    let margin = margins(boxes, Length::ZERO);
+                    let side = |float: Length, margin: Length| {
+                        if margin < Length::ZERO {
+                            float + margin
+                        } else {
+                            float.max(margin)
+                        }
+                    };
+                    let sides = side(left, margin.left) + side(right, margin.right);
+                    most - margin.across() + sides
+                } else {
+                    most
+                };
+                all.most = all.most.max(most);
+                all.most = all.most.max(left + right);
+                (left, right) = (Length::ZERO, Length::ZERO);
+            }
+        }
+        all.most = all.most.max(left + right);
     }
     all
 }
@@ -365,8 +408,8 @@ async fn widths_outside(cx: &Cx<'_>, id: BoxId, source: &LayoutBox) -> Widths {
     if let Content::Replaced(natural) = source.content {
         let widths = replaced::widths(source, natural, &edges);
         return Widths {
-            least: (widths.least + margin).or_zero(),
-            most: (widths.most + margin).or_zero(),
+            least: widths.least + margin,
+            most: widths.most + margin,
         };
     }
 
@@ -425,7 +468,7 @@ async fn widths_outside(cx: &Cx<'_>, id: BoxId, source: &LayoutBox) -> Widths {
         widths.most = widths.most.max(limit.most);
     }
     Widths {
-        least: (widths.least.max(edges.across()) + margin).or_zero(),
-        most: (widths.most.max(edges.across()) + margin).or_zero(),
+        least: widths.least.max(edges.across()) + margin,
+        most: widths.most.max(edges.across()) + margin,
     }
 }

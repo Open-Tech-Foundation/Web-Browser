@@ -8,9 +8,9 @@
 //! room? Answers are kept, so that after a [`Change`] only what it affects is laid out
 //! again. The design is in `docs/ARCHITECTURE.md` §8.
 //!
-//! So far there are blocks and images. Lines of text take no room yet, floating and
-//! absolutely positioned boxes are left out, and flexboxes, grids and tables are laid
-//! out as blocks.
+//! So far there are blocks, images, and floating boxes between them. Lines of text take no
+//! room yet, nor do floating boxes in them. Absolutely positioned boxes are left out, and
+//! flexboxes, grids and tables are laid out as blocks.
 //!
 //! It knows no names of elements and no colours, and does no I/O.
 
@@ -20,6 +20,7 @@ mod block;
 mod boxes;
 mod build;
 mod engine;
+mod floats;
 mod fragment;
 mod length;
 mod replaced;

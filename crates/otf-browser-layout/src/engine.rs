@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use crate::boxes::{BoxTree, Content};
+use crate::floats::{FloatBox, Floats};
 use crate::{BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, replaced, sizes};
 
 /// How many questions may wait for each other.
@@ -19,7 +20,7 @@ const MAX_DEPTH: usize = 16_384;
 const MAX_KEPT: usize = 4;
 
 /// All that a box may know of what is around it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Room {
     /// How wide the box can be, without its margins.
     pub width: Length,
@@ -30,8 +31,35 @@ pub(crate) struct Room {
     /// Its size, borders included, if that is already decided.
     pub decided_width: Option<Length>,
     pub decided_height: Option<Length>,
+    /// Whether an automatic width is that of what is in it, as far as there is room.
+    pub fits: bool,
+    /// Whether text around it runs from right to left, so that it begins on the right.
+    pub is_rtl: bool,
     /// The margins above it that can still collapse with some in it, its own included.
     pub margins: Margins,
+    /// How far below the beginning of the room its top edge is, if that is decided.
+    pub place: Option<Length>,
+    /// On which sides there are floating boxes that move with its top edge, because only
+    /// margins are between them.
+    pub adjoins: (bool, bool),
+    /// The floating boxes that can reach in, seen from the top left of the room, before
+    /// all margins.
+    pub floats: Floats,
+}
+
+impl Room {
+    /// Whether the answer to the one is also that to the other.
+    fn is_same(&self, other: &Self, looked_from: Option<Length>) -> bool {
+        let key = |room: &Self| {
+            (
+                (room.width, room.around_width, room.around_height),
+                (room.decided_width, room.decided_height, room.fits),
+                (room.is_rtl, room.margins, room.place, room.adjoins),
+            )
+        };
+        key(self) == key(other)
+            && looked_from.is_none_or(|from| self.floats.is_same(&other.floats, from))
+    }
 }
 
 /// Margins that collapse with each other: the largest and the most negative one.
@@ -63,6 +91,31 @@ pub(crate) struct Answer {
     /// The margins at its end that can still collapse with those that follow. If there is
     /// no `top`, those above are in it.
     pub margins: Margins,
+    /// The floating boxes in it that others have to make room for, seen like those that
+    /// reach in.
+    pub floats: Arc<[FloatBox]>,
+    /// The `top` that was used to place things in it, if any was. If the real one is
+    /// another, it has to be asked again.
+    pub place: Option<Length>,
+    /// The same as in the room, for what follows. It only counts if there is no `top`.
+    pub adjoins: (bool, bool),
+    /// The highest place from which it matters what floating boxes there are.
+    pub looked_from: Option<Length>,
+}
+
+impl Answer {
+    /// One that has nothing to do with floating boxes or the margins below.
+    pub fn new(fragment: Fragment, top: Option<Length>) -> Self {
+        Self {
+            fragment: Arc::new(fragment),
+            top,
+            margins: Margins::default(),
+            floats: Arc::default(),
+            place: None,
+            adjoins: (false, false),
+            looked_from: None,
+        }
+    }
 }
 
 /// How wide what is in a box is, without the padding and borders of the box.
@@ -163,7 +216,7 @@ impl Layout {
             around_height: Some(window.height),
             decided_width: Some(window.width),
             decided_height: Some(window.height),
-            margins: Margins::default(),
+            ..Room::default()
         };
         let engine = Rc::new(Engine {
             boxes: &self.boxes,
@@ -228,6 +281,12 @@ impl<'a> Engine<'a> {
         left.is_some()
     }
 
+    /// Counts work that is not a question.
+    pub fn charge(&self, steps: usize) {
+        let steps = u64::try_from(steps / 16).unwrap_or(u64::MAX);
+        self.work.set(self.work.get().saturating_sub(steps));
+    }
+
     fn kept<T>(&self, id: BoxId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
         kept_mut(&mut self.kept.borrow_mut(), id).map(read)
     }
@@ -255,7 +314,7 @@ impl Future for LayOut<'_, '_> {
     type Output = Answer;
 
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Answer> {
-        let (cx, id, room) = (self.cx, self.id, self.room);
+        let (cx, id) = (self.cx, self.id);
         if self.is_asked {
             return cx.answer.take().map_or(Poll::Pending, Poll::Ready);
         }
@@ -263,13 +322,16 @@ impl Future for LayOut<'_, '_> {
             return Poll::Pending;
         }
         let kept = cx.kept(id, |kept| {
-            let found = kept.answers.iter().find(|(other, _)| *other == room);
+            let is_same =
+                |(room, answer): &&(Room, Answer)| room.is_same(&self.room, answer.looked_from);
+            let found = kept.answers.iter().find(is_same);
             found.map(|(_, answer)| answer.clone())
         });
         if let Some(answer) = kept.flatten() {
             return Poll::Ready(answer);
         }
         self.is_asked = true;
+        let room = std::mem::take(&mut self.room);
         *cx.next.borrow_mut() = Some(Box::pin(answer(Rc::clone(cx), id, room)));
         Poll::Pending
     }
@@ -315,9 +377,9 @@ impl Future for AskWidths<'_, '_> {
 async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
     let is_replaced = (cx.boxes.get(id)).is_some_and(|b| matches!(b.content, Content::Replaced(_)));
     let answer = if is_replaced {
-        replaced::lay_out(&cx, id, room).await
+        replaced::lay_out(&cx, id, room.clone()).await
     } else {
-        block::lay_out(&cx, id, room).await
+        block::lay_out(&cx, id, room.clone()).await
     };
     cx.kept(id, |kept| {
         if kept.answers.len() >= MAX_KEPT {

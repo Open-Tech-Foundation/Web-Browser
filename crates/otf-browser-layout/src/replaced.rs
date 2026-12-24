@@ -5,7 +5,7 @@ use std::sync::Arc;
 use otf_browser_style::values::{self, BoxSizing};
 
 use crate::boxes::{Content, LayoutBox};
-use crate::engine::{Answer, Cx, Margins, Room, Widths};
+use crate::engine::{Answer, Cx, Room, Widths};
 use crate::sizes::{self, Edges, Ratio, outer};
 use crate::{BoxId, Fragment, Length, Natural, Size};
 
@@ -28,11 +28,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         fragment.border = edges.border;
         fragment.padding = edges.padding;
     }
-    Answer {
-        fragment: Arc::new(fragment),
-        top: Some(room.margins.length()),
-        margins: Margins::default(),
-    }
+    Answer::new(fragment, Some(room.margins.length()))
 }
 
 /// Its size with borders.

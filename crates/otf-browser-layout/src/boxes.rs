@@ -146,6 +146,12 @@ impl LayoutBox {
         is_apart(&self.style)
     }
 
+    /// Whether it is absolutely positioned.
+    pub(crate) fn is_positioned(&self) -> bool {
+        let position = self.style.boxes.position;
+        matches!(position, Position::Absolute | Position::Fixed)
+    }
+
     /// Whether margins and floats end at its edge.
     pub(crate) fn is_independent(&self) -> bool {
         let boxes = &self.style.boxes;

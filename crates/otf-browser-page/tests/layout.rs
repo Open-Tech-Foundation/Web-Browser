@@ -242,3 +242,111 @@ fn deep_and_large_pages_stop() {
     let nested = "<div style='width:fit-content;min-width:min-content;margin:1px'>".repeat(500);
     assert!(lay_out(&format!("<body>{nested}"), 5_000).is_ok());
 }
+
+#[test]
+fn floating_boxes_stand_beside_each_other() {
+    // In rows, below when there is no room, and never above an earlier one.
+    check(
+        "<body style='margin:0;width:100px'>
+         <div id=a style='float:left;width:60px;height:20px'></div>
+         <div id=b style='float:right;width:30px;height:40px'></div>
+         <div id=c style='float:left;width:50px;height:10px'></div>
+         <div id=d style='float:left;width:5px;height:10px'></div>
+         <div id=e style='float:left;width:90px;height:10px;margin:1px 2px 3px 4px'></div>
+         <div id=f style='height:5px'></div>
+         <div id=g style='clear:right;height:5px'></div>
+         <div id=h style='clear:both;height:5px;margin-top:9px'></div>",
+        &[
+            "a: 0 0 60 20",
+            "b: 70 0 30 40",
+            "c: 0 20 50 10",
+            "d: 50 20 5 10",
+            "e: 4 41 90 10",
+            // Ordinary blocks go behind them.
+            "f: 0 0 100 5",
+            "g: 0 40 100 5",
+            "h: 0 54 100 5",
+        ],
+    );
+}
+
+#[test]
+fn floating_boxes_shrink_to_their_content() {
+    check(
+        "<body style='margin:0'><div id=a style='float:left;padding:1px'>
+         <div style='width:30px;height:10px'></div>
+         <div style='float:left;width:20px;height:7px'></div>
+         <div style='float:left;width:25px;height:7px'></div></div>
+         <div style='width:40px'><div id=b style='float:right;clear:left'>
+         <div style='float:left;width:30px;height:7px'></div>
+         <div style='float:left;width:35px;height:7px'></div></div></div>",
+        // The one: 20 and 25 beside each other. The other: no more than there is.
+        &["a: 0 0 47 19", "b: 0 19 40 14"],
+    );
+}
+
+#[test]
+fn a_place_that_depends_on_margins_inside() {
+    // The margin of the inner block moves both outer ones, and the floating box with them.
+    check(
+        "<body style='margin:0'><div style='height:10px'></div>
+         <div id=a><div id=f style='float:left;width:10px;height:30px'></div>
+         <div id=b><div id=c style='margin-top:20px;height:5px'></div></div>
+         <div id=d style='overflow:hidden;height:5px'></div></div>",
+        &[
+            "a: 0 30 800 10",
+            "f: 0 30 10 30",
+            "c: 0 30 800 5",
+            "d: 10 35 790 5",
+        ],
+    );
+    // With `clear` it no longer collapses with what is above the floating box.
+    check(
+        "<body style='margin:0'><div style='height:10px'></div>
+         <div id=a><div id=f style='float:left;width:10px;height:30px'></div>
+         <div id=c style='clear:left;margin-top:20px;height:5px'></div></div>",
+        &["a: 0 10 800 35", "f: 0 10 10 30", "c: 0 40 800 5"],
+    );
+}
+
+#[test]
+fn independent_blocks_go_beside_floating_ones() {
+    check(
+        "<body style='margin:0;width:100px'>
+         <div style='float:left;width:40px;height:20px'></div>
+         <div id=a style='display:flow-root;height:10px'></div>
+         <div id=b style='overflow:hidden;width:70px;height:5px;margin:0 auto'></div>
+         <img id=c data-size='50 5' style='display:block;margin:0 auto'>",
+        // Narrower; too wide, so below; and in the middle of what there is.
+        &["a: 40 0 60 10", "b: 15 20 70 5", "c: 25 25 50 5"],
+    );
+    // Only independent boxes hold floating ones.
+    check(
+        "<body style='margin:0'><div id=a><div style='float:left;width:9px;height:9px'></div></div>
+         <div id=b style='display:flow-root;width:5px'>
+         <div style='float:left;width:5px;height:7px;margin-bottom:2px'></div></div>",
+        &["a: 0 0 800 0", "b: 9 0 5 9"],
+    );
+}
+
+#[test]
+fn many_floating_boxes_end() {
+    // Each is as high as the page, or needs its own row, and is below all others.
+    for style in [
+        "width:1px;height:9999px",
+        "width:60%;height:1px",
+        "width:0;height:9px",
+    ] {
+        let html = format!(
+            "<body>{}",
+            format!("<p style='float:left;{style}'></p><p>").repeat(4000)
+        );
+        let start = std::time::Instant::now();
+        let _ = lay_out(&html, 1_000_000);
+        assert!(
+            start.elapsed().as_secs() < 5,
+            "{style} took {:?}",
+            start.elapsed()
+        );
+    }
+}

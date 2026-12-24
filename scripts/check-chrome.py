@@ -3,6 +3,9 @@
 
     scripts/check-chrome.py [cases] [seed]
 
+SHOW says how many different ones to show (5). Those are first made smaller for a while,
+as long as they still differ.
+
 Needs Chrome or Chromium, or CHROME set to one, so CI does not run it. Every case is a
 few boxes inside each other in a window of its own size. The same seed gives the same
 cases. Chrome only opens a file written here, with an empty profile and no network.
@@ -15,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,11 +47,14 @@ PROPERTIES = {
     "box-sizing": ["border-box"],
     "overflow": ["hidden", "clip"],
     "display": ["flow-root", "none", "contents", "block"],
+    "float": ["left", "left", "right"],
+    "clear": ["left", "right", "both", "both"],
     "direction": ["rtl", "ltr"],
     "aspect-ratio": ["1", "2/1", "1/3", "auto 1/2"],
 }
 # Margins matter most here, sizes next.
-WEIGHTS = [8 if name.startswith("margin") else 4 if "height" in name or "width" in name else 2
+WEIGHTS = [8 if name.startswith("margin") else 4 if "height" in name or "width" in name
+           else 5 if name in ("float", "clear") else 2
            for name in PROPERTIES]
 
 
@@ -137,6 +144,44 @@ def differs(a, b):
         abs(x - y) > CLOSE for name in a for x, y in zip(a[name], b[name]))
 
 
+def smaller(page):
+    """The page without one box, without the box around others, or without a property."""
+    out = []
+    for tag in re.finditer(r"<(div|canvas) id=b\d+ [^>]*>", page):
+        depth, end = 0, tag.end()
+        for other in re.finditer(r"<(/?)(?:div|canvas)[ >]", page[tag.start():]):
+            depth += -1 if other[1] else 1
+            if not depth:
+                end = tag.start() + other.start()
+                break
+        close = page.index(">", end) + 1
+        out.append(page[:tag.start()] + page[close:])
+        out.append(page[:tag.start()] + page[tag.end():end] + page[close:])
+    for style in re.finditer(r'style="([^"]+)"', page):
+        parts = [part for part in style[1].split(";") if part]
+        for i in range(len(parts)):
+            if parts[i] == "display:block":
+                continue
+            rest = ";".join(parts[:i] + parts[i + 1:])
+            out.append(page[:style.start(1)] + rest + page[style.end(1):])
+    return out
+
+
+def reduced(program, cases):
+    """Makes the cases smaller, all at the same time."""
+    done, end = [], time.monotonic() + 20
+    while cases and time.monotonic() < end:
+        tries = [(i, page) for i, case in enumerate(cases) for page in smaller(case[0])]
+        pages = [page for _, page in tries]
+        found = {}
+        for (i, page), a, b in zip(tries, ours(pages), chrome(program, pages)):
+            if differs(a, b) and (i not in found or len(page) < len(found[i][0])):
+                found[i] = (page, a, b)
+        done += [case for i, case in enumerate(cases) if i not in found]
+        cases = list(found.values())
+    return done + cases
+
+
 def main():
     program = os.environ.get("CHROME") or next(
         filter(None, map(shutil.which, ["google-chrome", "chromium", "chromium-browser"])), None)
@@ -152,7 +197,8 @@ def main():
         sys.exit("some cases have no answer")
     bad = [case for case in zip(pages, mine, theirs) if differs(*case[1:])]
     # The shortest ones say the most.
-    for page, a, b in sorted(bad, key=lambda case: len(case[0]))[:int(os.environ.get("SHOW", 5))]:
+    bad.sort(key=lambda case: len(case[0]))
+    for page, a, b in reduced(program, bad[:int(os.environ.get("SHOW", 5))]):
         print(f"✗ {page}")
         for name in sorted(a.keys() | b.keys()):
             if name not in a or name not in b or differs({name: a[name]}, {name: b[name]}):

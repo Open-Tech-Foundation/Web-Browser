@@ -151,8 +151,9 @@ The dedicated engine, in this order. Its design is in
 - [x] Box tree, positions, blocks and margins, images; kept answers, limits, and the
   test with random changes; a comparison of random boxes with Chrome
 - [ ] The runner for Web Platform Tests that state positions in the page
-- [ ] Lines and floats, both directions, with the stand-in for text
-- [ ] Fonts: one line at a time (upstream). Then real text
+- [x] Floats beside blocks, and `clear`
+- [x] Fonts: one line at a time (upstream)
+- [ ] Lines of text, both directions, also beside floats
 - [ ] Positioning, sticky, overflow and nested scrolling
 - [ ] Flexbox
 - [ ] Grid

@@ -240,6 +240,28 @@ which has enough to do.
 
 ---
 
+## Proposed
+
+## D37: The outside crates that Fonts needs
+2026-12-24. Text comes from Fonts ([D6](#d6-reuse-first-extract-if-needed-write-new-last)).
+With it come about 40 crates from outside OTF, which
+[ARCHITECTURE §3.3](ARCHITECTURE.md#33-external-dependencies) asks a decision for:
+
+- **HarfRust, Skrifa and Read Fonts** shape text and read fonts.
+- **ICU4X** (`icu_*` and what they need) and `unicode-bidi` know where lines and words
+  end, and which way text runs.
+
+All are Rust, without C, and under the MIT, Apache-2.0, Unicode-3.0 or Zlib licence.
+Several contain `unsafe`. They run in the sandboxed page process. `deny.toml` lists each
+by name, so another one still needs a decision.
+
+*Rejected:* writing our own. Shaping the world's scripts is years of work, and Fonts has
+chosen these for all OTF projects.
+*Cost:* fonts from pages are hostile input to code that we do not maintain. So Fonts and
+we both fuzz it.
+
+---
+
 ## Open questions
 
 Each must be decided by the maintainer before the milestone that needs it.

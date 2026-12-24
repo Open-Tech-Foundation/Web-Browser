@@ -152,8 +152,8 @@ Each needs the approval of that project before it starts.
 
 | Project | Change | Needed by |
 |---|---|---|
-| Typeset | Move its private painter into a crate, such as `otf-typeset-paint` | M1 |
-| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width | M6 |
+| Typeset | `otf-typeset-paint`: its painter as a crate, and the element at a point. Accepted for 0.3 | M1 |
+| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width. Accepted, for the release after 0.9.1 | M6 |
 | ES-Runtime | Split its HTTP protocol code and client into an OTF **HTTP** project, without its own error types, permissions and `User-Agent` | M3 |
 | es-engine | Promises, modules, RegExp, typed arrays, host objects, and more | M12 |
 | New: access kit | Screen reader support for native OTF programs | M10 |
@@ -167,6 +167,7 @@ Only where writing our own would be unsafe or wasteful. Each needs an entry in
 |---|---|---|
 | TLS and cryptography | `rustls`, as in ES-Runtime | [D28](DECISIONS.md#d28-rustls-with-its-c-cryptography), accepted |
 | Linux system calls | `rustix`, as in ES-Runtime | To decide in M0 |
+| Shaping and Unicode data | HarfRust, Skrifa, ICU4X, through Fonts | [D37](DECISIONS.md#d37-the-outside-crates-that-fonts-needs), proposed |
 | Window system | — | [Q1](DECISIONS.md#open-questions) |
 | Async I/O in the network process | `tokio`, as in ES-Runtime | Comes with the HTTP project |
 
@@ -300,7 +301,7 @@ security rule can be tested without a window, a network or a second process.
 |---|---|---|---|
 | `TreeSink`: build a tree | `html` | `page`, with `dom` | The real one, printed |
 | `Element`: what a selector asks | `css` | `style`, with `dom` | A small tree |
-| `TextMeasure`: shape and measure text | `layout` | `page`, with Fonts | Every character as wide as the next |
+| `TextMeasure`: shape and measure text | `layout` | `page`, with Fonts | The same, with the bundled fonts |
 | `Host`: load, navigate, show | `page` | Messages to the browser process | In memory |
 | `Window`: show pixels, read input | `ui` | `otf-browser`, with `os` | An image, and scripted input |
 
@@ -370,6 +371,8 @@ useful size is wanted, and the floats and margins that reach in.
 - Where a block goes can depend on margins inside it, and floats depend on where it
   goes. Such a block is laid out with a guess and, if that was wrong, once more with the
   place given. Inside the second time there is nothing left to guess.
+- An answer says from which height on it looked for floats. It also counts in a room
+  with other floats, if those end above that.
 
 ### 8.3 Depth without recursion
 
@@ -395,12 +398,13 @@ Freeing the trees goes through a list as well.
 The trait `TextMeasure` has three questions: *prepare* this paragraph; what are its
 smallest and largest widths; and *the next line*, from here, in this much room.
 
-Beside a float every line can have another width. Fonts sets a whole paragraph in one
-width, so it needs a change: prepare once, then give one line at a time
-([§3.2](#32-work-needed-in-other-otf-projects)). Where a line may break, shaping, order
+Beside a float every line can have another width. So Fonts prepares a paragraph once, and
+then gives one line at a time. A line can be tried, and tried again in less room, before
+it is taken. Where a line may break, shaping, order
 and the edges of inline boxes stay with Fonts; placing lines and floats is ours.
 
-Until then, and in most tests, a stand-in with letters of one width answers.
+There is no stand-in for text, not in tests either: they use the bundled fonts, which
+are the same on every machine.
 
 ### 8.6 Scrolling and transforms
 

@@ -1,31 +1,34 @@
-//! Blocks below each other: CSS 2 §8.3.1, §9.4.1 and §10.3.3.
+//! Blocks below each other, and floating boxes beside them: CSS 2 §8.3.1, §9.4.1, §9.5
+//! and §10.3.3.
+//!
+//! The margins above the first thing in a block collapse with its own, so where the
+//! block begins is only known once something in it is found that keeps them apart. Until
+//! then `top` is none, and all in it so far has no height. A floating box has to go
+//! somewhere before that. It gets the place that the margins so far would give, and the
+//! answer says so. If that was wrong, the block is asked once more, with the place given.
 
-use std::sync::Arc;
-
+use otf_browser_style::BoxStyle;
 use otf_browser_style::values::{AutoLength, TextDirection};
 
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
+use crate::floats::{FloatBox, Floats, Side, cleared};
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
 /// Lays out a box with blocks in it.
-///
-/// The margins above the first thing in a block collapse with its own, so where the
-/// block begins is only known once something in it is found that keeps them apart. Until
-/// then `top` is none, and all in it so far has no height.
 pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let Some(source) = cx.boxes.get(id) else {
+        let fragment = Fragment {
+            source: id,
+            size: Size::default(),
+            border: Sides::default(),
+            padding: Sides::default(),
+            children: Vec::new(),
+        };
         return Answer {
-            fragment: Arc::new(Fragment {
-                source: id,
-                size: Size::default(),
-                border: Sides::default(),
-                padding: Sides::default(),
-                children: Vec::new(),
-            }),
-            top: None,
             margins: room.margins,
+            ..Answer::new(fragment, None)
         };
     };
     let edges = Edges::new(source, room.around_width);
@@ -45,10 +48,31 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     };
 
     let is_independent = source.is_independent();
+    let x = if is_independent {
+        Length::ZERO
+    } else {
+        let margin = margins(&source.style.boxes, room.around_width);
+        let right = room.around_width - margin.right;
+        across(
+            &source.style.boxes,
+            margin,
+            (margin.left, right),
+            width,
+            room.is_rtl,
+        )
+        .0
+    };
     let mut flow = Flow {
         top: None,
+        place: room.place,
+        adjoins: room.adjoins,
         end: edges.top(),
         margins: room.margins,
+        keeps_margins: false,
+        x: x + edges.left(),
+        floats: room.floats.clone(),
+        added: Vec::new(),
+        looked_from: None,
         children: Vec::new(),
     };
     if is_independent || edges.top() > Length::ZERO {
@@ -56,17 +80,31 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     }
     if let Content::Blocks(blocks) = &source.content {
         for &block in blocks {
-            if let Some(child) = cx.boxes.get(block).filter(|child| !child.is_apart()) {
-                flow.add(cx, block, child, &inner).await;
+            if let Some(child) = cx.boxes.get(block) {
+                let side = Side::new(child.style.boxes.float, inner.direction);
+                match side.filter(|_| child.is_apart()) {
+                    Some(side) if !child.is_positioned() => {
+                        flow.add_float(cx, block, child, side, &inner).await;
+                    }
+                    _ if child.is_apart() => {}
+                    _ if child.is_independent() => {
+                        flow.add_independent(cx, block, child, &inner).await;
+                    }
+                    _ => flow.add_block(cx, block, child, &inner).await,
+                }
             }
         }
     }
 
     // What comes after the last margin decides whether it stays in the box.
-    if is_independent || edges.bottom() > Length::ZERO {
+    if is_independent || edges.bottom() > Length::ZERO || flow.keeps_margins {
         flow.begin();
         flow.end += std::mem::take(&mut flow.margins).length();
         flow.end = flow.end.max(edges.top());
+    }
+    // Only an independent box holds the floating ones in it.
+    if is_independent && let Some(end) = flow.floats.end((true, true)) {
+        flow.end = flow.end.max(end);
     }
     let content = (flow.end + edges.bottom()).max(edges.down());
     let is_decided = room.decided_height.is_some();
@@ -78,20 +116,59 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     if flow.top.is_some() && (height.definite.is_some() || height_with_borders != content) {
         flow.margins = Margins::default();
     }
+    let fragment = Fragment {
+        source: id,
+        size: Size {
+            width,
+            height: height_with_borders,
+        },
+        border: edges.border,
+        padding: edges.padding,
+        children: flow.children,
+    };
+    let floats = if is_independent {
+        Vec::new()
+    } else {
+        flow.added
+    };
     Answer {
-        fragment: Arc::new(Fragment {
-            source: id,
-            size: Size {
-                width,
-                height: height_with_borders,
-            },
-            border: edges.border,
-            padding: edges.padding,
-            children: flow.children,
-        }),
-        top: flow.top,
         margins: flow.margins,
+        floats: floats.into(),
+        place: flow.place,
+        adjoins: flow.adjoins,
+        looked_from: flow.looked_from,
+        ..Answer::new(fragment, flow.top)
     }
+}
+
+/// §10.3.3: the left edge of a box of some width between two others, and its margins.
+/// What is left goes to the margins that are `auto`. Otherwise the box is where text
+/// begins.
+fn across(
+    boxes: &BoxStyle,
+    mut margin: Sides,
+    (left, right): (Length, Length),
+    width: Length,
+    is_rtl: bool,
+) -> (Length, Sides) {
+    let rest = (right - left - width).or_zero();
+    let is_auto = |margin: &AutoLength| *margin == AutoLength::Auto;
+    match (is_auto(&boxes.margin_left), is_auto(&boxes.margin_right)) {
+        (true, true) => {
+            margin.left = rest.half();
+            margin.right = rest - rest.half();
+        }
+        (true, false) => margin.left = rest,
+        (false, true) => margin.right = rest,
+        (false, false) => {}
+    }
+    let auto = |value: &AutoLength, length| if is_auto(value) { length } else { Length::ZERO };
+    let x = if is_rtl {
+        right - auto(&boxes.margin_right, margin.right) - width
+    } else {
+        left + auto(&boxes.margin_left, margin.left)
+    };
+    (x, margin)
 }
 
 /// The place for what is in a box.
@@ -103,14 +180,37 @@ struct Inner {
     direction: TextDirection,
 }
 
+impl Inner {
+    fn is_rtl(&self) -> bool {
+        self.direction == TextDirection::Rtl
+    }
+}
+
 /// The blocks so far.
+///
+/// There are two ways to say where something is: from the corner of the box, and, for
+/// floating boxes, from where the room began. The first is `base` below the second.
 struct Flow {
     /// How far the box begins below where its room did, once that is known.
     top: Option<Length>,
+    /// The same, as far as something in it already went by it.
+    place: Option<Length>,
+    /// The sides with floating boxes that begin where it does. Counts until it has begun.
+    adjoins: (bool, bool),
     /// Where the last block ended, from the top of the box.
     end: Length,
     /// The margins since then, or since the room began.
     margins: Margins,
+    /// Whether they do not collapse with the one below the box.
+    keeps_margins: bool,
+    /// Where the content begins, from the left of the room.
+    x: Length,
+    /// The floating boxes there are, seen from the room.
+    floats: Floats,
+    /// Those of them that are in this box.
+    added: Vec<FloatBox>,
+    /// From where on the floating boxes outside matter.
+    looked_from: Option<Length>,
     children: Vec<Placed>,
 }
 
@@ -122,68 +222,224 @@ impl Flow {
         }
     }
 
-    async fn add(&mut self, cx: &Cx<'_>, id: BoxId, child: &LayoutBox, inner: &Inner) {
-        let boxes = &child.style.boxes;
-        let mut margin = margins(boxes, inner.width);
-        self.margins.add(margin.top);
-        // Where it begins needs not be asked if nothing in it can collapse with what is
-        // above. Then its answer also counts if only that changes.
-        let edges = Edges::new(child, inner.width);
-        let begins = child.is_independent() || edges.top() > Length::ZERO;
+    /// The top of the box, seen from the room.
+    fn base(&self) -> Length {
+        self.place.or(self.top).unwrap_or(Length::ZERO)
+    }
+
+    /// Where a top edge would be with these margins above it, seen from the room.
+    fn after(&self, margins: Margins) -> Length {
+        match self.top {
+            Some(_) => self.base() + self.end + margins.length(),
+            None => self.place.unwrap_or(margins.length()),
+        }
+    }
+
+    fn look_from(&mut self, y: Length) {
+        self.looked_from = Some(self.looked_from.map_or(y, |from| from.min(y)));
+    }
+
+    /// How far down a box has to be because of `clear`, if that is below `y`.
+    fn clear_to(&mut self, boxes: &BoxStyle, y: Length, inner: &Inner) -> Option<Length> {
+        let sides = cleared(boxes.clear, inner.direction);
+        if sides == (false, false) {
+            return None;
+        }
+        self.look_from(y);
+        // One that would only move along if the margins collapsed is in the way in any case.
+        let is_adjoining =
+            self.top.is_none() && (sides.0 && self.adjoins.0 || sides.1 && self.adjoins.1);
+        (self.floats.end(sides)).filter(|end| *end > y || is_adjoining)
+    }
+
+    /// Asks for a block that is not independent, in a room that begins at `y`.
+    async fn ask(
+        &mut self,
+        cx: &Cx<'_>,
+        id: BoxId,
+        inner: &Inner,
+        y: Length,
+        margins: Margins,
+        place: Option<Length>,
+    ) -> Answer {
+        let margin = cx
+            .boxes
+            .get(id)
+            .map(|child| sizes::margins(&child.style.boxes, inner.width))
+            .unwrap_or_default();
         let room = Room {
             width: inner.width - margin.across(),
             around_width: inner.width,
             around_height: inner.height,
-            decided_width: None,
-            decided_height: None,
-            margins: if begins {
-                Margins::default()
+            is_rtl: inner.is_rtl(),
+            margins,
+            place,
+            adjoins: if self.top.is_none() {
+                self.adjoins
             } else {
-                self.margins
+                (false, false)
             },
+            floats: self.floats.shifted(self.x, y),
+            ..Room::default()
         };
-        let answer = engine::lay_out(cx, id, room).await;
-        let size = answer.fragment.size;
+        engine::lay_out(cx, id, room).await
+    }
 
-        let top = if begins {
-            Some(self.margins.length())
-        } else {
-            answer.top
-        };
-        let y = match (top, self.top) {
-            // It is what this box begins with.
-            (Some(top), None) => {
-                self.top = Some(top);
-                self.end
-            }
-            (Some(top), Some(_)) => self.end + top,
-            // Its margins collapse through it.
-            (None, None) => self.end,
-            (None, Some(_)) => self.end + answer.margins.length(),
-        };
-        if top.is_some() {
-            self.end = y + size.height;
+    /// Takes the floating boxes from an answer to a room that began at `y`.
+    fn take_floats(&mut self, cx: &Cx<'_>, answer: &Answer, y: Length) {
+        cx.charge(answer.floats.len());
+        for float in answer.floats.iter() {
+            let float = float.seen_from(self.x, y);
+            self.floats.push(float);
+            self.added.push(float);
         }
+        if let Some(from) = answer.looked_from {
+            self.look_from(from + y);
+        }
+    }
+
+    async fn add_block(&mut self, cx: &Cx<'_>, id: BoxId, child: &LayoutBox, inner: &Inner) {
+        let boxes = &child.style.boxes;
+        let margin = margins(boxes, inner.width);
+        let before = self.margins;
+        let mut above = before;
+        above.add(margin.top);
+
+        // Where it begins needs not be asked if nothing in it can collapse with what is
+        // above. Then its answer also counts if only that changes.
+        let begins = Edges::new(child, inner.width).top() > Length::ZERO;
+        let (mut room_y, mut answer);
+        let mut top;
+        let mut adjoins = None;
+        if begins {
+            room_y = self.after(above);
+            top = above.length();
+            if self.clear_to(boxes, room_y, inner).is_none() {
+                self.margins = above;
+                self.begin();
+            }
+            answer = self
+                .ask(cx, id, inner, room_y, Margins::default(), None)
+                .await;
+        } else {
+            let has_begun = self.top.is_some();
+            room_y = if has_begun {
+                self.base() + self.end
+            } else {
+                Length::ZERO
+            };
+            let place = self.place.filter(|_| !has_begun);
+            answer = self.ask(cx, id, inner, room_y, above, place).await;
+            top = answer.top.unwrap_or(answer.margins.length());
+            if has_begun {
+                if answer.place.is_some_and(|place| place != top) {
+                    answer = self.ask(cx, id, inner, room_y, above, Some(top)).await;
+                }
+            } else {
+                self.place = self.place.or(answer.place);
+                if answer.top.is_none() {
+                    adjoins = Some(answer.adjoins);
+                }
+            }
+        }
+
+        // Where its top edge is without `clear`.
+        let y = if begins {
+            room_y
+        } else if self.top.is_some() {
+            room_y + top
+        } else {
+            self.place.unwrap_or(top)
+        };
+        if let Some(clear_to) = self.clear_to(boxes, y, inner) {
+            // §9.5.2: something comes between it and the margins before.
+            self.margins = before;
+            self.begin();
+            let mut own = Margins::default();
+            own.add(margin.top);
+            top = own.length();
+            if begins {
+                room_y = clear_to;
+                answer = self
+                    .ask(cx, id, inner, room_y, Margins::default(), None)
+                    .await;
+            } else {
+                room_y = clear_to - top;
+                answer = self.ask(cx, id, inner, room_y, own, None).await;
+                let real = answer.top.unwrap_or(answer.margins.length());
+                if real != top {
+                    top = real;
+                    room_y = clear_to - top;
+                    answer = self.ask(cx, id, inner, room_y, own, Some(top)).await;
+                }
+            }
+            self.take_floats(cx, &answer, room_y);
+            let y = clear_to - self.base();
+            let has_height = begins || answer.top.is_some();
+            self.end = if has_height {
+                y + answer.fragment.size.height
+            } else {
+                y - top
+            };
+            self.keeps_margins = !has_height;
+            self.finish(child, inner, margin, y, answer);
+            return;
+        }
+
+        self.adjoins = adjoins.unwrap_or(self.adjoins);
+        self.take_floats(cx, &answer, room_y);
+        let y = if begins {
+            // The box has begun, with this or with something before.
+            let y = room_y - self.base();
+            self.margins = Margins::default();
+            self.end = y + answer.fragment.size.height;
+            self.keeps_margins = false;
+            y
+        } else {
+            let y = match (answer.top, self.top) {
+                // It is what this box begins with.
+                (Some(top), None) => {
+                    self.top = Some(top);
+                    self.end
+                }
+                (_, Some(_)) => self.end + top,
+                // Its margins collapse through it.
+                (None, None) => self.end,
+            };
+            if answer.top.is_some() {
+                self.end = y + answer.fragment.size.height;
+                self.keeps_margins = false;
+            } else if self.top.is_some() {
+                // An empty one that `clear` leaves right below a floating box, too.
+                let end = self.floats.end(cleared(boxes.clear, inner.direction));
+                self.keeps_margins |= end == Some(room_y + top);
+            }
+            y
+        };
+        self.finish(child, inner, margin, y, answer);
+    }
+
+    fn finish(
+        &mut self,
+        child: &LayoutBox,
+        inner: &Inner,
+        margin: Sides,
+        y: Length,
+        answer: Answer,
+    ) {
         self.margins = answer.margins;
         self.margins.add(margin.bottom);
+        let (x, margin) = across(
+            &child.style.boxes,
+            margin,
+            (margin.left, inner.width - margin.right),
+            answer.fragment.size.width,
+            inner.is_rtl(),
+        );
+        self.put(inner, x, y, margin, answer);
+    }
 
-        // §10.3.3: what is left goes to the margins that are `auto`. Otherwise the box
-        // is where text begins.
-        let left = (inner.width - size.width - margin.across()).or_zero();
-        let is_auto = |margin: &AutoLength| *margin == AutoLength::Auto;
-        match (is_auto(&boxes.margin_left), is_auto(&boxes.margin_right)) {
-            (true, true) => {
-                margin.left = left.half();
-                margin.right = left - left.half();
-            }
-            (true, false) => margin.left = left,
-            (false, true) => margin.right = left,
-            (false, false) => {}
-        }
-        let x = match inner.direction {
-            TextDirection::Ltr => margin.left,
-            TextDirection::Rtl => inner.width - margin.right - size.width,
-        };
+    fn put(&mut self, inner: &Inner, x: Length, y: Length, margin: Sides, answer: Answer) {
         self.children.push(Placed {
             at: Point {
                 x: inner.left + x,
@@ -193,4 +449,153 @@ impl Flow {
             fragment: answer.fragment,
         });
     }
+
+    /// Adds a block that floating boxes do not reach into, so it goes beside or below them.
+    async fn add_independent(&mut self, cx: &Cx<'_>, id: BoxId, child: &LayoutBox, inner: &Inner) {
+        let boxes = &child.style.boxes;
+        let margin = margins(boxes, inner.width);
+        let mut above = self.margins;
+        above.add(margin.top);
+        self.look_from(self.after(above));
+        let mut y = self.after(above);
+        let clear_to = self.clear_to(boxes, y, inner);
+        y = clear_to.unwrap_or(y);
+        let mut found = self.beside(cx, id, inner, margin, y).await;
+        if (clear_to.is_some() || found.y > y) && self.top.is_none() {
+            // It does not go where the margins would put it. So they are kept apart, and
+            // its own has no effect.
+            self.begin();
+            y = clear_to.unwrap_or(self.after(Margins::default()));
+            found = self.beside(cx, id, inner, margin, y).await;
+        } else {
+            self.margins = above;
+            self.begin();
+        }
+
+        let y = found.y - self.base();
+        self.end = y + found.answer.fragment.size.height;
+        self.keeps_margins = false;
+        self.margins = Margins::default();
+        self.margins.add(margin.bottom);
+        let (x, margin) = across(
+            boxes,
+            margin,
+            (found.left, found.right),
+            found.answer.fragment.size.width,
+            inner.is_rtl(),
+        );
+        self.put(inner, x, y, margin, found.answer);
+    }
+
+    /// The first place from `y` on where such a block fits.
+    async fn beside(
+        &self,
+        cx: &Cx<'_>,
+        id: BoxId,
+        inner: &Inner,
+        margin: Sides,
+        mut y: Length,
+    ) -> Found {
+        let (left, right) = (self.x + margin.left, self.x + inner.width - margin.right);
+        // Beside a floating box it does not stick out to the other side.
+        let gap_at = |from: Length, to: Length| {
+            let mut gap = self.floats.gap(from, to, left, right);
+            if gap.next.is_some() {
+                gap.left = gap.left.max(self.x);
+                gap.right = gap.right.min(self.x + inner.width);
+            }
+            gap.or_empty(inner.is_rtl())
+        };
+        let mut gap = gap_at(y, y);
+        loop {
+            let room = Room {
+                width: gap.width(),
+                around_width: inner.width,
+                around_height: inner.height,
+                ..Room::default()
+            };
+            let answer = engine::lay_out(cx, id, room).await;
+            let size = answer.fragment.size;
+            let over_all = gap_at(y, y + size.height);
+            match over_all.next {
+                Some(next) if size.width > over_all.width() => {
+                    if over_all.width() < gap.width() {
+                        // It may still get narrower.
+                        gap = over_all;
+                    } else {
+                        y = next;
+                        gap = gap_at(y, y);
+                    }
+                }
+                _ => {
+                    return Found {
+                        y,
+                        left: over_all.left - self.x,
+                        right: over_all.right - self.x,
+                        answer,
+                    };
+                }
+            }
+        }
+    }
+
+    async fn add_float(
+        &mut self,
+        cx: &Cx<'_>,
+        id: BoxId,
+        child: &LayoutBox,
+        side: Side,
+        inner: &Inner,
+    ) {
+        let boxes = &child.style.boxes;
+        let margin = margins(boxes, inner.width);
+        let y = self.after(self.margins);
+        let from = self.clear_to(boxes, y, inner).map_or(y, |end| end.max(y));
+        if self.top.is_none() {
+            self.place = Some(y);
+            match side {
+                Side::Left => self.adjoins.0 = true,
+                Side::Right => self.adjoins.1 = true,
+            }
+        }
+        self.look_from(y);
+        let room = Room {
+            width: inner.width - margin.across(),
+            around_width: inner.width,
+            around_height: inner.height,
+            fits: true,
+            ..Room::default()
+        };
+        let answer = engine::lay_out(cx, id, room).await;
+        let size = answer.fragment.size;
+        let width = size.width + margin.across();
+        let (x, y) = (self.floats).place(
+            side,
+            width,
+            from,
+            (self.x, self.x + inner.width),
+            inner.is_rtl(),
+        );
+        let float = FloatBox {
+            side,
+            left: x,
+            right: x + width,
+            top: y,
+            bottom: y + (size.height + margin.down()).or_zero(),
+        };
+        self.floats.push(float);
+        self.added.push(float);
+        let y = y + margin.top - self.base();
+        self.put(inner, x - self.x + margin.left, y, margin, answer);
+    }
+}
+
+/// A place beside floating boxes.
+struct Found {
+    /// Seen from the room.
+    y: Length,
+    /// The room that there is, from the left of the content.
+    left: Length,
+    right: Length,
+    answer: Answer,
 }
