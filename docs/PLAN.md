@@ -125,10 +125,10 @@ without its own styling.
   since those of the system differ and would tell machines apart
 - [x] `otf-browser-style`: the cascade, layers, nesting, `@media`, `@supports`, custom
   properties and `revert`, with a fuzz target
-- [x] `otf-browser-style`: which values the properties for boxes, text, fonts, borders and
-  flexboxes take, their shorthands, `calc()` in them, computed values, inheritance, and
+- [x] `otf-browser-style`: which values the properties for boxes, text, fonts, borders,
+  flexboxes and grids take, their shorthands, `calc()` in them, computed values, inheritance, and
   the browser's own style sheet
-- [ ] `otf-browser-style`: the same for grids, backgrounds, images, shadows, transforms,
+- [ ] `otf-browser-style`: the same for backgrounds, images, shadows, transforms,
   text decoration, `content` and counters, and the rest of the font properties
 - [ ] `color-mix()` and colours made of others, with our own code as for `sin()`
 - [x] Sizes of a font from the font itself, for `ex`, `ch`, `cap`, `ic` and `lh`

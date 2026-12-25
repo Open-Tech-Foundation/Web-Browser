@@ -1,10 +1,10 @@
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use otf_browser_css::{TokenKind, Value, Values};
+use otf_browser_css::{Source, TokenKind, Value, Values};
 
 use crate::property::{Longhand, Property as P, inline};
-use crate::values::stretch_word;
+use crate::values::{Reader, is_names, is_plain_tracks, stretch_word, track_size, whole};
 
 static SHORTHANDS: LazyLock<Vec<&'static Entry>> =
     LazyLock::new(|| LISTS.iter().copied().flatten().collect());
@@ -25,6 +25,8 @@ pub(crate) enum Piece<'a> {
     Written(Values<'a>),
     /// What is meant without being written.
     Meant(&'static str),
+    /// Put together from what was written.
+    Made(Arc<Source>),
 }
 
 const INITIAL: Piece<'static> = Piece::Meant("initial");
@@ -92,10 +94,14 @@ impl Shorthand {
         let mut result = Vec::new();
         for (slot, piece) in entry.slots.iter().zip(pieces) {
             // What the ways above did not look at.
-            if let (Piece::Written(values), Some(longhand)) = (&piece, slot.first())
-                && !longhand.ltr.accepts(values)
-            {
-                return None;
+            let is_valid = |values: &Values<'_>| {
+                let mut slot = slot.iter();
+                slot.next().is_none_or(|one| one.ltr.accepts(values))
+            };
+            match &piece {
+                Piece::Written(values) if !is_valid(values) => return None,
+                Piece::Made(made) if !is_valid(&made.values()) => return None,
+                _ => {}
             }
             result.extend(slot.iter().map(|longhand| (*longhand, piece.clone())));
         }
@@ -312,6 +318,211 @@ fn list_style<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
     ])
 }
 
+/// The parts between slashes.
+fn split_slashes<'a>(values: &Values<'a>) -> Vec<Values<'a>> {
+    let mut parts = Vec::new();
+    let mut start = values.clone();
+    let mut rest = values.clone();
+    let mut count = 0_usize;
+    while let Some(one) = rest.take_one() {
+        if matches!(one.only(), Some(Value::Token(TokenKind::Delim('/')))) {
+            parts.push(start.split_items(count).0);
+            start = rest.clone();
+            count = 0;
+        } else {
+            count = count.saturating_add(1);
+        }
+    }
+    parts.push(start);
+    parts
+}
+
+/// What an edge is if it is not written: the same as the one across, if that is a name.
+fn across<'a>(from: &Piece<'a>) -> Piece<'a> {
+    let is_name = matches!(from, Piece::Written(values) if values.as_word().is_some());
+    if is_name { from.clone() } else { INITIAL }
+}
+
+fn grid_lines<'a>(values: &Values<'a>, most: usize) -> Option<Vec<Piece<'a>>> {
+    let parts = split_slashes(values);
+    (parts.len() <= most).then(|| parts.into_iter().map(Piece::Written).collect())
+}
+
+/// Start and end.
+fn grid_edges<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let mut pieces = grid_lines(values, 2)?;
+    if pieces.len() < 2 {
+        pieces.push(across(pieces.first()?));
+    }
+    Some(pieces)
+}
+
+/// The start of the row and the column, then their ends.
+fn grid_area<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let mut pieces = grid_lines(values, 4)?;
+    for from in [0, 0, 1].iter().skip(pieces.len().checked_sub(1)?) {
+        pieces.push(across(pieces.get(*from)?));
+    }
+    Some(pieces)
+}
+
+/// Rows, columns and areas.
+fn grid_template<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    if values
+        .as_word()
+        .is_some_and(|word| word.eq_ignore_ascii_case("none"))
+    {
+        return Some(vec![INITIAL, INITIAL, INITIAL]);
+    }
+    let mut parts = split_slashes(values).into_iter();
+    let (first, second) = (parts.next()?, parts.next());
+    if parts.next().is_some() {
+        return None;
+    }
+    let is_string = |value| matches!(value, Value::Token(TokenKind::String(_)));
+    if first.clone().any(is_string) {
+        let columns = match second {
+            Some(columns) => is_plain_tracks(&columns).then_some(Piece::Written(columns))?,
+            None => INITIAL,
+        };
+        let (rows, areas) = drawn_rows(&first)?;
+        return Some(vec![Piece::Made(rows), columns, Piece::Made(areas)]);
+    }
+    Some(vec![
+        Piece::Written(first),
+        Piece::Written(second?),
+        INITIAL,
+    ])
+}
+
+/// Divides rows that are drawn, with their sizes and names, into the tracks and areas.
+fn drawn_rows(values: &Values<'_>) -> Option<(Arc<Source>, Arc<Source>)> {
+    let (mut tracks, mut areas) = (String::new(), String::new());
+    let mut rest = values.clone();
+    // The names of a line are those after one row and those before the next.
+    let mut line = String::new();
+    let mut next = rest.take_one();
+    while next.is_some() {
+        if let Some(names) = next.take_if(|one| is_names(one)) {
+            join(&mut line, &names);
+            next = rest.take_one();
+        }
+        let row = next?;
+        let Value::Token(TokenKind::String(_)) = row.clone().only()? else {
+            return None;
+        };
+        areas.push_str(row.text());
+        areas.push(' ');
+        if !line.is_empty() {
+            tracks.push_str(&format!("[{line}] "));
+            line.clear();
+        }
+        next = rest.take_one();
+        let is_size = |one: &mut Values<'_>| whole(one, &Reader::any(), track_size).is_some();
+        if let Some(size) = next.take_if(is_size) {
+            tracks.push_str(size.text());
+            next = rest.take_one();
+        } else {
+            tracks.push_str("auto");
+        }
+        tracks.push(' ');
+        if let Some(names) = next.take_if(|one| is_names(one)) {
+            join(&mut line, &names);
+            next = rest.take_one();
+        }
+    }
+    if !line.is_empty() {
+        tracks.push_str(&format!("[{line}]"));
+    }
+    let source = |text: &str| Arc::new(Source::new(text));
+    Some((source(&tracks), source(&areas)))
+}
+
+/// Adds the names of a line to others of it.
+fn join(line: &mut String, names: &Values<'_>) {
+    if let Some(Value::Block(_, inside)) = names.clone().only()
+        && inside.clone().take_one().is_some()
+    {
+        line.push(' ');
+        line.push_str(inside.text());
+    }
+}
+
+/// Rows, columns, areas, rows and columns that are added, and their order.
+fn grid<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    if let Some(mut pieces) = grid_template(values) {
+        // This can be for the other form, which only the properties could tell.
+        let is_other = pieces
+            .iter()
+            .any(|piece| matches!(piece, Piece::Written(part) if after_flow(part).is_some()));
+        if !is_other {
+            pieces.extend([INITIAL, INITIAL, INITIAL]);
+            return Some(pieces);
+        }
+    }
+    let mut parts = split_slashes(values).into_iter();
+    let (rows, columns) = (parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let tracks = |sizes: Values<'a>| {
+        let is_none = sizes.clone().take_one().is_none();
+        if is_none {
+            INITIAL
+        } else {
+            Piece::Written(sizes)
+        }
+    };
+    Some(match (after_flow(&rows), after_flow(&columns)) {
+        (Some((is_dense, sizes)), None) => {
+            let flow = if is_dense { "row dense" } else { "row" };
+            let columns = Piece::Written(columns);
+            vec![
+                INITIAL,
+                columns,
+                INITIAL,
+                tracks(sizes),
+                INITIAL,
+                Piece::Meant(flow),
+            ]
+        }
+        (None, Some((is_dense, sizes))) => {
+            let flow = if is_dense { "column dense" } else { "column" };
+            let rows = Piece::Written(rows);
+            vec![
+                rows,
+                INITIAL,
+                INITIAL,
+                INITIAL,
+                tracks(sizes),
+                Piece::Meant(flow),
+            ]
+        }
+        _ => return None,
+    })
+}
+
+/// Whether there is `dense` beside `auto-flow`, and what comes after, if there is that.
+fn after_flow<'a>(values: &Values<'a>) -> Option<(bool, Values<'a>)> {
+    let mut rest = values.clone();
+    let mut eat = |wanted: &str| {
+        let mut next = rest.clone();
+        let one = next.take_one();
+        let word = one.as_ref().and_then(Values::as_word);
+        let is = word.is_some_and(|word| word.eq_ignore_ascii_case(wanted));
+        if is {
+            rest = next;
+        }
+        is
+    };
+    let was_dense = eat("dense");
+    if !eat("auto-flow") {
+        return None;
+    }
+    let is_dense = was_dense || eat("dense");
+    Some((is_dense, rest))
+}
+
 const fn same(property: P) -> Longhand {
     Longhand::same(property)
 }
@@ -479,6 +690,47 @@ const LISTS: [&[Entry]; 8] = [
                 &[same(P::FlexGrow)],
                 &[same(P::FlexShrink)],
                 &[same(P::FlexBasis)],
+            ],
+        },
+        Entry {
+            name: "grid-row",
+            way: Way::Own(grid_edges),
+            slots: &[&[same(P::GridRowStart)], &[same(P::GridRowEnd)]],
+        },
+        Entry {
+            name: "grid-column",
+            way: Way::Own(grid_edges),
+            slots: &[&[same(P::GridColumnStart)], &[same(P::GridColumnEnd)]],
+        },
+        Entry {
+            name: "grid-area",
+            way: Way::Own(grid_area),
+            slots: &[
+                &[same(P::GridRowStart)],
+                &[same(P::GridColumnStart)],
+                &[same(P::GridRowEnd)],
+                &[same(P::GridColumnEnd)],
+            ],
+        },
+        Entry {
+            name: "grid-template",
+            way: Way::Own(grid_template),
+            slots: &[
+                &[same(P::GridTemplateRows)],
+                &[same(P::GridTemplateColumns)],
+                &[same(P::GridTemplateAreas)],
+            ],
+        },
+        Entry {
+            name: "grid",
+            way: Way::Own(grid),
+            slots: &[
+                &[same(P::GridTemplateRows)],
+                &[same(P::GridTemplateColumns)],
+                &[same(P::GridTemplateAreas)],
+                &[same(P::GridAutoRows)],
+                &[same(P::GridAutoColumns)],
+                &[same(P::GridAutoFlow)],
             ],
         },
         Entry {

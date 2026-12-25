@@ -47,7 +47,7 @@
 - Percentages of heights count when a box gets its width from its content, and columns of a
   flexbox that wraps are as wide as all their lines.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
-- Computed values: the properties for boxes, text, fonts, borders, flexboxes and
-  alignment, with their shorthands, logical properties, `calc()` with percentages, and
-  colours. The browser has its own style sheet for HTML. The rest, such as grids and
+- Computed values: the properties for boxes, text, fonts, borders, flexboxes,
+  grids and alignment, with their shorthands, logical properties, `calc()` with percentages, and
+  colours. The browser has its own style sheet for HTML. The rest, such as
   backgrounds, is still ignored.

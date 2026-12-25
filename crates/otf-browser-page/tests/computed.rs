@@ -302,3 +302,51 @@ fn how_html_looks() {
         check("", html, expected);
     }
 }
+
+#[test]
+fn grids_are_drawn_in_a_shorthand() {
+    let css = "#t { --row: 'b b' 2em; grid: [top] 'a .' [mid] [x] var(--row) [end] / 1fr 30% }";
+    check(
+        css,
+        "<p id=t>",
+        &[
+            ("grid-template-rows", "[top] auto [mid x] 32px [end]"),
+            ("grid-template-columns", "1fr 30%"),
+            ("grid-template-areas", "\"a .\" \"b b\""),
+            ("grid-auto-flow", "row"),
+        ],
+    );
+    check(
+        "#t { grid-auto-rows: 1px; grid: auto-flow dense 1em / none }",
+        "<p id=t>",
+        &[("grid", "none none none 16px auto dense")],
+    );
+}
+
+#[test]
+fn areas_are_rectangles() {
+    let areas = |value: &str| {
+        let css = format!("#t {{ grid-template-areas: {value} }}");
+        show(&style(&css, "<p id=t>", 1.0), "grid-template-areas")
+    };
+    assert_eq!(areas("'a  a...b' '. . . b'"), "\"a a . b\" \". . . b\"");
+    // Not all rows are as long, one area has a corner, and one is in two places.
+    assert_eq!(areas("'a' 'b b'"), "none");
+    assert_eq!(areas("'a a' 'a b'"), "none");
+    assert_eq!(areas("'a . a'"), "none");
+    assert_eq!(areas("''"), "none");
+}
+
+#[test]
+fn an_edge_that_is_left_out_follows_a_name() {
+    check(
+        "#t { grid-area: a / 2 }",
+        "<p id=t>",
+        &[("grid-area", "a 2 a auto")],
+    );
+    check(
+        "#t { grid-row: span 2 b; grid-column: 0 }",
+        "<p id=t>",
+        &[("grid-row", "span 2 b auto"), ("grid-column", "auto auto")],
+    );
+}

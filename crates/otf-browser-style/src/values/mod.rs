@@ -7,6 +7,7 @@
 mod color;
 mod display;
 mod font;
+mod grid;
 mod keywords;
 mod number;
 mod size;
@@ -15,6 +16,8 @@ mod text;
 pub use color::{Color, ColorSpace};
 pub use display::{Display, Inside, Outside, TablePart};
 pub use font::{Families, Family, Generic, LineHeight, Slant};
+pub use grid::{Area, Areas, AutoFlow, AutoTracks, Breadth, GridLine, Name};
+pub use grid::{Repeat, TrackList, TrackPart, TrackSize};
 pub use keywords::*;
 pub use number::{Calculation, LengthPercentage, Number, Percentage, Pixels};
 pub use size::{AspectRatio, AutoLength, Gap, Size, Spacing, ZIndex};
@@ -25,6 +28,8 @@ pub(crate) use display::display;
 pub(crate) use font::{
     families, font_size, font_weight, line_height, slant, stretch, stretch_word,
 };
+pub(crate) use grid::{areas, auto_flow, auto_tracks, grid_line, is_names, is_plain_tracks};
+pub(crate) use grid::{track_list, track_size};
 pub(crate) use keywords::{align_content, align_items, align_self, baseline_shift};
 pub(crate) use keywords::{justify_content, justify_items, justify_self, keyword};
 pub(crate) use number::{alpha, integer, length, length_percentage, number};

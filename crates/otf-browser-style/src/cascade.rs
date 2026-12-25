@@ -48,12 +48,9 @@ impl Value {
         self.source.part(self.span)
     }
 
-    fn whole(source: Source) -> Self {
+    fn all_of(source: Arc<Source>) -> Self {
         let span = source.span(&source.values());
-        Self {
-            source: Arc::new(source),
-            span,
-        }
+        Self { source, span }
     }
 }
 
@@ -563,7 +560,7 @@ impl Winner {
         if text == "initial" {
             return Self::Initial;
         }
-        Self::Value(Value::whole(Source::new(text)))
+        Self::Value(Value::all_of(Arc::new(Source::new(text))))
     }
 }
 
@@ -572,7 +569,7 @@ impl Value {
     /// as a shorthand.
     fn part_for(self, declared: &Declared) -> Winner {
         let (Declaring::PartOf(shorthand, _), Target::Property(longhand)) =
-            (declared.value, &declared.target)
+            (&declared.value, &declared.target)
         else {
             return Winner::Value(self);
         };
@@ -587,6 +584,7 @@ impl Value {
                 })
             }
             Some((_, Piece::Meant(text))) => Winner::meant(text),
+            Some((_, Piece::Made(made))) => Winner::Value(Self::all_of(made)),
             None => Winner::Invalid,
         }
     }
@@ -704,9 +702,10 @@ impl Variables<'_, '_> {
             if !reverted.allows(level, rule) {
                 continue;
             }
-            let span = match declared.value {
-                Declaring::Written(span) | Declaring::PartOf(_, span) => span,
+            let span = match &declared.value {
+                Declaring::Written(span) | Declaring::PartOf(_, span) => *span,
                 Declaring::Meant(text) => return Winner::meant(text),
+                Declaring::Made(made) => return Winner::Value(Value::all_of(Arc::clone(made))),
             };
             let mut value = Value {
                 source: Arc::clone(rule.source),
@@ -722,7 +721,7 @@ impl Variables<'_, '_> {
                 let Some(source) = substituted else {
                     return Winner::Invalid;
                 };
-                value = Value::whole(source);
+                value = Value::all_of(Arc::new(source));
                 self.spend(&value.values());
             }
             match Keyword::read(&value.values()) {

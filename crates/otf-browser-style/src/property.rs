@@ -331,6 +331,22 @@ properties! {
         RowGap "row-gap" row_gap: Gap = Gap::Normal, gap;
         ColumnGap "column-gap" column_gap: Gap = Gap::Normal, gap;
     }
+    /// The rows and columns of a grid.
+    grid GridStyle false {
+        GridTemplateColumns "grid-template-columns" columns: TrackList = TrackList::none(), track_list;
+        GridTemplateRows "grid-template-rows" rows: TrackList = TrackList::none(), track_list;
+        GridTemplateAreas "grid-template-areas" areas: Areas = Areas::none(), areas;
+        GridAutoColumns "grid-auto-columns" auto_columns: AutoTracks = AutoTracks::auto(), auto_tracks;
+        GridAutoRows "grid-auto-rows" auto_rows: AutoTracks = AutoTracks::auto(), auto_tracks;
+        GridAutoFlow "grid-auto-flow" auto_flow: AutoFlow = AutoFlow::ROW, auto_flow;
+    }
+    /// Where a box is in a grid.
+    area AreaStyle false {
+        GridRowStart "grid-row-start" row_start: GridLine = GridLine::Auto, grid_line;
+        GridRowEnd "grid-row-end" row_end: GridLine = GridLine::Auto, grid_line;
+        GridColumnStart "grid-column-start" column_start: GridLine = GridLine::Auto, grid_line;
+        GridColumnEnd "grid-column-end" column_end: GridLine = GridLine::Auto, grid_line;
+    }
     /// What is drawn, so far as it is known here.
     paint PaintStyle false {
         BackgroundColor "background-color" background_color: Color = Color::TRANSPARENT, color;

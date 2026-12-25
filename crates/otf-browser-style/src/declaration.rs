@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use otf_browser_css::{Declaration, Source, Span, Values};
 
 use crate::property::Longhand;
@@ -14,12 +16,14 @@ pub(crate) enum Target {
 }
 
 /// The value of a declaration.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Declaring {
     /// This part of the style sheet.
     Written(Span),
     /// This, which a shorthand means without its being written.
     Meant(&'static str),
+    /// This, which a shorthand puts together from what is written.
+    Made(Arc<Source>),
     /// Some of this part, which has a `var()` in it. Which, the shorthand can only tell
     /// once that is replaced.
     PartOf(Shorthand, Span),
@@ -84,7 +88,7 @@ impl Declared {
             };
             let all = shorthand.longhands();
             return Some(
-                all.map(|longhand| declared(Target::Property(longhand), value))
+                all.map(|longhand| declared(Target::Property(longhand), value.clone()))
                     .collect(),
             );
         }
@@ -95,6 +99,7 @@ impl Declared {
                     let value = match piece {
                         Piece::Written(values) => Declaring::Written(source.span(&values)),
                         Piece::Meant(text) => Declaring::Meant(text),
+                        Piece::Made(made) => Declaring::Made(made),
                     };
                     declared(Target::Property(longhand), value)
                 })

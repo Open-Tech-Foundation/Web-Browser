@@ -8,7 +8,8 @@ They are calls with a property, a value, and what that comes to:
 - `test_valid_value`: the value must be valid, and mean the same as how the test says it
   is to be written
 - `test_invalid_value`: it must not be valid
-- `test_computed_value`: it must come to what the test says
+- `test_computed_value`: it must come to what the test says. In a grid, that can be what
+  layout makes of it
 - `test_shorthand_value`: each property of the shorthand must come to what it says
 
 Values that are made by loops, and pages with more than one element, are left out.
@@ -42,6 +43,9 @@ DIFFERENT = [(*(re.compile(pattern) for pattern in patterns), why) for *patterns
     (".*", "text-(transform|justify)", "math-auto|distribute", "are for older pages, or for mathematics"),
     ("computed", "(margin|padding|(block|inline)-size).*", "%|auto|content", LAYOUT),
     ("computed", "min-(block|inline)-size", "auto", LAYOUT),
+    ("computed in a grid.*", "grid-template-(columns|rows)", r"%|\dfr|content|auto|repeat|\[\]", LAYOUT),
+    ("computed in a grid with items", "grid-template-(columns|rows)", r"^none$|min\(", LAYOUT),
+    (".*", "grid-.*", r"sibling-index", "are only drafts"),
     ("computed", "line-height", "^[02]$", LAYOUT),
     ("computed", "background-color|border-.*color", "currentcolor", "ask for the colour that is drawn"),
 ]]
@@ -78,6 +82,8 @@ def from_file(name, text):
     if inline := re.search(r'id="target" style="([^"]*)"', text):
         style += f"#target {{ {inline[1]} }}"
     read = 0
+    in_grid = "display: grid" in style
+    has_items = in_grid and len(re.findall("<div", text)) > 1
     for kind, *strings, end in re.findall(
             rf"\btest_(valid|invalid|computed)_value\(\s*{STRING}\s*,\s*{STRING}\s*(?:,\s*{STRING}\s*)?([,)])", script):
         if end == "," and not strings[2]:
@@ -92,6 +98,7 @@ def from_file(name, text):
             add(name, kind, prop, value, [supports(prop, value), supports(prop, expected), *pages],
                 lambda found: found[0] == found[1] == "valid" and found[2] == found[3])
         else:
+            kind += " in a grid" * in_grid + " with items" * has_items
             questions = [supports(prop, value), *((prop, "#target", page(style, prop, one)) for one in (value, expected))]
 
             def check(found, value=value, expected=expected):
