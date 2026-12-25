@@ -167,7 +167,7 @@ The dedicated engine, in this order. Its design is in
 - [x] Flexbox
 - [x] Grid
 - [x] Tables
-- [ ] `justify-self` and `justify-items` for blocks
+- [x] `justify-self` and `justify-items` for blocks
 - [x] Pages made to be deep, wide or slow
 
 *Done when:* the chosen Web Platform Tests for each part pass; random changes give

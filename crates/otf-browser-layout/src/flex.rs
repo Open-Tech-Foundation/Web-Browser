@@ -694,6 +694,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         .definite
         .map(|height| (height - edges.down()).or_zero());
     let inner = Inner {
+        awaits_height: false,
         left: edges.left(),
         width: (width - edges.across()).or_zero(),
         height: known.filter(|_| !room.is_open),

@@ -26,6 +26,62 @@ pub(crate) enum Anchor {
     End,
 }
 
+/// `justify-self` of a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Justify {
+    /// Which part of it is where the same part of its room is. If there is none, it is as
+    /// wide as the room.
+    part: Option<Anchor>,
+    /// Whether it must not stick out where text begins.
+    is_safe: bool,
+}
+
+impl Justify {
+    /// CSS Box Alignment 3 §6.1.1. There is none for `normal`.
+    pub fn new(cx: &Cx<'_>, child: &LayoutBox, is_rtl: bool) -> Option<Self> {
+        let mut own = child.style.flex.justify_self;
+        if own.to == AlignTo::Auto {
+            // What is around an inline box says nothing of the blocks that cut it, and
+            // nothing at all of blocks that are only there for lines.
+            let around = child
+                .parent
+                .filter(|_| !child.is_in_inline && child.node.is_some());
+            let around = around.and_then(|id| cx.boxes.get(id));
+            own = around
+                .filter(|b| b.node.is_some())?
+                .style
+                .flex
+                .justify_items;
+        }
+        // §4.2: there are no others to share a line with, so these stand in for it.
+        let (to, is_safe) = match own.to {
+            AlignTo::Baseline => (AlignTo::SelfStart, true),
+            AlignTo::LastBaseline => (AlignTo::SelfEnd, true),
+            to => (to, own.overflowing == Overflowing::Safe),
+        };
+        let part = anchor(to, is_rtl, child.is_rtl());
+        (part.is_some() || own.to == AlignTo::Stretch).then_some(Self { part, is_safe })
+    }
+
+    pub fn stretches(self) -> bool {
+        self.part.is_none()
+    }
+
+    /// How far its left edge is from that of the room, which has `rest` more than it needs.
+    pub fn left(self, rest: Length, is_rtl: bool) -> Length {
+        let start = if is_rtl { Anchor::End } else { Anchor::Start };
+        let part = self
+            .part
+            .filter(|_| !self.is_safe || rest >= Length::ZERO)
+            .unwrap_or(start);
+        match part {
+            Anchor::Start => Length::ZERO,
+            Anchor::Center => rest.half(),
+            Anchor::End => rest,
+        }
+    }
+}
+
 /// CSS Box Alignment 3 §6.1 and §6.2: which part of an absolutely positioned box is put
 /// where the same part of its room is. `None` if its style leaves that to the insets.
 fn anchor(to: AlignTo, is_rtl: bool, is_own_rtl: bool) -> Option<Anchor> {

@@ -14,7 +14,7 @@ use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
 use crate::floats::{FloatBox, Floats, Gap, Side, cleared};
 use crate::lines;
-use crate::positioned::{self, Waiting};
+use crate::positioned::{self, Justify, Waiting};
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
@@ -48,6 +48,10 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
                 .definite
                 .map(|height| (height - edges.down() + shift).or_zero()),
         },
+        awaits_height: match room.cell {
+            Some(cell) => room.ignores_height && cell.has_height,
+            None => source.node.is_none() && room.awaits_height,
+        },
         keeps_margins: (
             is_independent || edges.top() > Length::ZERO,
             is_independent || edges.bottom() > Length::ZERO,
@@ -66,6 +70,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
             (margin.left, right),
             width,
             room.is_rtl,
+            room.justify,
         )
         .0
     };
@@ -199,9 +204,14 @@ fn across(
     (left, right): (Length, Length),
     width: Length,
     is_rtl: bool,
+    justify: Option<Justify>,
 ) -> (Length, Sides) {
-    let rest = (right - left - width).or_zero();
     let is_auto = |margin: &AutoLength| *margin == AutoLength::Auto;
+    let has_auto = is_auto(&boxes.margin_left) || is_auto(&boxes.margin_right);
+    if let Some(justify) = justify.filter(|_| !has_auto) {
+        return (left + justify.left(right - left - width, is_rtl), margin);
+    }
+    let rest = (right - left - width).or_zero();
     match (is_auto(&boxes.margin_left), is_auto(&boxes.margin_right)) {
         (true, true) => {
             margin.left = rest.half();
@@ -226,6 +236,8 @@ pub(crate) struct Inner {
     pub width: Length,
     /// If it is known before the content is laid out.
     pub height: Option<Length>,
+    /// See [`Room::awaits_height`].
+    pub awaits_height: bool,
     /// Whether the margins of what is in it stay in it, above and below.
     pub keeps_margins: (bool, bool),
     pub direction: TextDirection,
@@ -341,17 +353,20 @@ impl Flow {
         margins: Margins,
         place: Option<Length>,
     ) -> Answer {
-        let margin = cx
-            .boxes
-            .get(id)
+        let child = cx.boxes.get(id);
+        let margin = child
             .map(|child| sizes::margins(&child.style.boxes, inner.width))
             .unwrap_or_default();
+        let justify = child.and_then(|child| Justify::new(cx, child, inner.is_rtl()));
         let room = Room {
             width: inner.width - margin.across(),
             around_width: inner.width,
             around_height: inner.height,
+            awaits_height: inner.awaits_height,
             fill_height: inner.fill_height(margin),
             is_rtl: inner.is_rtl(),
+            fits: justify.is_some_and(|justify| !justify.stretches()),
+            justify,
             margins,
             place,
             adjoins: if self.top.is_none() {
@@ -516,6 +531,7 @@ impl Flow {
             (margin.left, inner.width - margin.right),
             answer.fragment.size.width,
             inner.is_rtl(),
+            Justify::new(cx, child, inner.is_rtl()),
         );
         self.put(cx, child, inner, (x, y), margin, answer);
     }
@@ -646,13 +662,14 @@ impl Flow {
         let mut y = self.after(above);
         let clear_to = self.clear_to(boxes, y, inner);
         y = clear_to.unwrap_or(y);
-        let mut found = self.beside(cx, id, inner, margin, y).await;
+        let justify = Justify::new(cx, child, inner.is_rtl());
+        let mut found = self.beside(cx, (id, justify), inner, margin, y).await;
         if (clear_to.is_some() || found.y > y) && self.top.is_none() {
             // It does not go where the margins would put it. So they are kept apart, and
             // its own has no effect.
             self.begin();
             y = clear_to.unwrap_or(self.after(Margins::default()));
-            found = self.beside(cx, id, inner, margin, y).await;
+            found = self.beside(cx, (id, justify), inner, margin, y).await;
         } else {
             self.margins = above;
             self.begin();
@@ -665,7 +682,7 @@ impl Flow {
         self.margins.add(margin.bottom);
         let width = found.answer.fragment.size.width;
         let gap = (found.left, found.right);
-        let (x, mut margin) = across(boxes, margin, gap, width, inner.is_rtl());
+        let (x, mut margin) = across(boxes, margin, gap, width, inner.is_rtl(), justify);
         // Those that are `auto` reach to the edges of the block, not to a floating box.
         if boxes.margin_left == AutoLength::Auto {
             margin.left = x.or_zero();
@@ -680,7 +697,7 @@ impl Flow {
     async fn beside(
         &self,
         cx: &Cx<'_>,
-        id: BoxId,
+        (id, justify): (BoxId, Option<Justify>),
         inner: &Inner,
         margin: Sides,
         mut y: Length,
@@ -701,7 +718,10 @@ impl Flow {
                 width: gap.width(),
                 around_width: inner.width,
                 around_height: inner.height,
+                awaits_height: inner.awaits_height,
                 fill_height: inner.fill_height(margin),
+                fits: justify.is_some_and(|justify| !justify.stretches()),
+                justify,
                 ..Room::default()
             };
             let answer = engine::lay_out(cx, id, room).await;
@@ -751,6 +771,7 @@ impl Flow {
             width: inner.width - margin.across(),
             around_width: inner.width,
             around_height: inner.height,
+            awaits_height: inner.awaits_height,
             fits: true,
             ..Room::default()
         };

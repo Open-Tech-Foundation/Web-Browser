@@ -417,3 +417,77 @@ fn clipped_on_one_side_only() {
     assert_eq!(laid.show("a"), "a: 0 0 30 5");
     assert_eq!(laid.show("b"), "b: 30 0 0 5");
 }
+
+#[test]
+fn blocks_are_justified() {
+    // The box around it is 200 wide, and what is in it 50 by 10.
+    for (around, own, expected) in [
+        ("", "", "a: 0 0 200 10"),
+        ("", "justify-self:center", "a: 75 0 50 10"),
+        ("", "justify-self:end;margin-right:10px", "a: 140 0 50 10"),
+        ("", "justify-self:stretch", "a: 0 0 200 10"),
+        ("", "justify-self:end;width:300px", "a: -100 0 300 10"),
+        ("", "justify-self:safe end;width:300px", "a: 0 0 300 10"),
+        ("", "justify-self:baseline", "a: 0 0 50 10"),
+        ("", "justify-self:last baseline", "a: 150 0 50 10"),
+        // Margins that are `auto` come first.
+        (
+            "",
+            "justify-self:end;margin-left:auto;margin-right:auto",
+            "a: 75 0 50 10",
+        ),
+        ("", "justify-self:center;float:left", "a: 0 0 50 10"),
+        ("direction:rtl", "justify-self:end", "a: 0 0 50 10"),
+        (
+            "direction:rtl",
+            "justify-self:safe center;width:300px",
+            "a: -100 0 300 10",
+        ),
+        (
+            "direction:rtl",
+            "justify-self:self-start;direction:ltr",
+            "a: 0 0 50 10",
+        ),
+        ("justify-items:center", "", "a: 75 0 50 10"),
+        (
+            "justify-items:center",
+            "justify-self:right",
+            "a: 150 0 50 10",
+        ),
+        (
+            "justify-items:center",
+            "justify-self:normal",
+            "a: 0 0 200 10",
+        ),
+        ("justify-items:center", "display:flex", "a: 75 0 50 10"),
+        ("justify-items:center", "display:table", "a: 75 0 50 10"),
+        ("", "display:table;justify-self:stretch", "a: 0 0 200 10"),
+    ] {
+        let html = format!(
+            "<body style='margin:0'><div style='width:200px;{around}'><div id=a style='{own}'>\
+             <div style='width:50px;height:10px'></div></div></div>"
+        );
+        check(&html, &[expected]);
+    }
+}
+
+#[test]
+fn justified_blocks_and_what_is_around_them() {
+    // Those in an inline box are not aligned by what is around that.
+    check(
+        "<body style='margin:0'><div style='width:200px;justify-items:end'><span>\
+         <div id=a style='width:50px;height:10px'></div>\
+         <div id=b style='width:50px;height:10px;justify-self:center'></div></span></div>",
+        &["a: 0 0 50 10", "b: 75 10 50 10"],
+    );
+    // Floating boxes only matter for one that they do not reach into, and what floats in
+    // the other goes with it.
+    check(
+        "<body style='margin:0'><div style='width:200px;justify-items:center'>\
+         <div style='float:left;width:40px;height:50px'></div>\
+         <div id=a style='width:50px;height:10px'></div>\
+         <div id=b style='width:50px;height:10px;overflow:hidden'></div>\
+         <div><div id=c style='float:left;width:60px;height:10px'></div></div></div>",
+        &["a: 75 0 50 10", "b: 95 10 50 10", "c: 70 20 60 10"],
+    );
+}

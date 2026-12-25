@@ -193,6 +193,7 @@ impl BoxTree {
             is_page: true,
             inside: None,
             scrolls_window: false,
+            is_in_inline: false,
             is_item: false,
             is_in_cell: false,
             spans: (1, 1),
@@ -707,13 +708,20 @@ impl Builder<'_, '_> {
         found.built = self.now;
         found.parent = parent;
         let (inside, is_item) = (self.inside(), self.has_items());
+        let is_in_inline = self.is_in_inline();
         let found = self.tree.get_mut(id)?;
+        found.is_in_inline = is_in_inline;
         if (found.is_item, found.inside) != (is_item, inside) {
             // Its answers were for another kind of box, or for another place.
             (found.is_item, found.inside) = (is_item, inside);
             self.outdated.boxes.push(id);
         }
         Some(id)
+    }
+
+    fn is_in_inline(&self) -> bool {
+        let owners = self.open.last().map(|open| &open.owners);
+        owners.is_some_and(|owners| owners.iter().any(|(_, is_box)| *is_box))
     }
 
     fn is_in_cell(&self) -> bool {
@@ -759,6 +767,7 @@ impl Builder<'_, '_> {
             inside: node.and_then(|_| self.inside()),
             scrolls_window: node.is_some() && node == self.source.scrolls_window,
             is_item: self.has_items(),
+            is_in_inline: self.is_in_inline(),
             is_in_cell: self.is_in_cell(),
             spans: (1, 1),
             built: self.now,

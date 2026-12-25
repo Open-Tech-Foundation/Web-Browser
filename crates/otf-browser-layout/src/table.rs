@@ -583,8 +583,13 @@ struct Natural {
 }
 
 impl<'a> Table<'a> {
+    /// Whether percentages in a cell are of its height.
+    fn has_height(&self, cell: &Cell<'_>) -> bool {
+        length(&cell.source.style.boxes.height).is_some() || is_given(self.source)
+    }
+
     /// The question to a cell of this width.
-    fn room(cell: &Cell<'_>, width: Length, around: Length) -> Room {
+    fn room(&self, cell: &Cell<'_>, width: Length, around: Length) -> Room {
         Room {
             width,
             around_width: around,
@@ -592,6 +597,7 @@ impl<'a> Table<'a> {
             ignores_height: true,
             cell: Some(CellRoom {
                 border: cell.border,
+                has_height: self.has_height(cell),
                 shift: Length::ZERO,
             }),
             ..Room::default()
@@ -604,7 +610,7 @@ impl<'a> Table<'a> {
         for cell in &self.cells {
             let (left, right) = columns.area(&cell.columns);
             let width = right - left;
-            let answer = engine::lay_out(cx, cell.id, Self::room(cell, width, around)).await;
+            let answer = engine::lay_out(cx, cell.id, self.room(cell, width, around)).await;
             let edges = Self::cell_edges(cell, around);
             let baseline = answer.fragment.baselines.map(|(first, _)| first);
             all.push(Natural {
@@ -714,10 +720,9 @@ impl<'a> Table<'a> {
         shift: Length,
         around: Length,
     ) -> Answer {
-        let is_definite =
-            length(&cell.source.style.boxes.height).is_some() || is_given(self.source);
+        let is_definite = self.has_height(cell);
         let edges = Self::cell_edges(cell, around);
-        let mut room = Self::room(cell, natural.width, around);
+        let mut room = self.room(cell, natural.width, around);
         room.ignores_height = false;
         room.decided_height = Some(height);
         room.is_open = !is_definite;
@@ -929,6 +934,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let mut cells = table.cells.iter().zip(&natural).peekable();
     let direction = source.style.direction.direction;
     let area = |height: Length| Inner {
+        awaits_height: false,
         left: Length::ZERO,
         width: row_width,
         height: Some(height),
@@ -1045,6 +1051,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
             _ => Length::ZERO,
         };
         let around = Inner {
+            awaits_height: false,
             width,
             height: None,
             ..area(Length::ZERO)
@@ -1068,6 +1075,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     fragment.padding = edges.padding;
     fragment.baselines = seen(source, baselines, fragment.size.height);
     let inner = Inner {
+        awaits_height: false,
         left: edges.left(),
         width: inner_width,
         height: known.map(|height| (height - edges.down()).or_zero()),

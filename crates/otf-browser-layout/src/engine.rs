@@ -12,7 +12,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::boxes::{BoxTree, Content, LayoutBox};
 use crate::floats::{FloatBox, Floats};
-use crate::positioned::Waiting;
+use crate::positioned::{Justify, Waiting};
 use crate::text::TextMeasure;
 use crate::{
     BoxId, Change, Fragment, Length, LimitReached, Sides, Size, Source, block, flex, grid,
@@ -38,6 +38,9 @@ pub(crate) struct Room {
     pub around_width: Length,
     /// The same for the height, if that is known before the box is laid out.
     pub around_height: Option<Length>,
+    /// Whether that height will only be known once this is laid out: it is that of a cell
+    /// of a table, which gets as high as it needs first.
+    pub awaits_height: bool,
     /// The height with borders that `stretch` stands for, if that is not all of the one
     /// around it but for the margins.
     pub fill_height: Option<Length>,
@@ -51,6 +54,8 @@ pub(crate) struct Room {
     pub ignores_height: bool,
     /// Whether an automatic width is that of what is in it, as far as there is room.
     pub fits: bool,
+    /// Where it goes across in its room, if its style says so.
+    pub justify: Option<Justify>,
     /// What only counts for a cell of a table.
     pub cell: Option<CellRoom>,
     /// Whether text around it runs from right to left, so that it begins on the right.
@@ -72,6 +77,8 @@ pub(crate) struct Room {
 pub(crate) struct CellRoom {
     /// Its borders, which it can share with others.
     pub border: Sides,
+    /// Whether percentages in it are of its height, once that is known.
+    pub has_height: bool,
     /// How far what is in it is moved down.
     pub shift: Length,
 }
@@ -82,9 +89,9 @@ impl Room {
         let key = |room: &Self| {
             (
                 (room.width, room.around_width),
-                (room.around_height, room.fill_height),
+                (room.around_height, room.fill_height, room.awaits_height),
                 (room.decided_width, room.decided_height, room.fits),
-                (room.is_open, room.ignores_height, room.cell),
+                (room.is_open, room.ignores_height, room.cell, room.justify),
                 (room.is_rtl, room.margins, room.place, room.adjoins),
             )
         };
@@ -475,6 +482,7 @@ pub(crate) fn lay_out<'c, 'a>(cx: &'c Cx<'a>, id: BoxId, mut room: Room) -> LayO
     if !cx.boxes.get(id).is_some_and(LayoutBox::uses_height_around) {
         room.around_height = None;
         room.fill_height = None;
+        room.awaits_height = false;
     }
     LayOut {
         cx,

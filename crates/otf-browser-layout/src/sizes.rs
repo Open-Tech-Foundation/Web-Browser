@@ -6,6 +6,7 @@ use otf_browser_style::values::{self, AutoLength, BoxSizing, LengthPercentage, O
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{Cx, Room, Widths, widths, widths_within};
 use crate::floats::{Side, cleared};
+use crate::positioned::Justify;
 use crate::{BoxId, Length, Sides, lines, replaced};
 
 /// The padding and borders of a box.
@@ -171,7 +172,8 @@ pub(crate) async fn width(
     let follows_height = from_height.is_some()
         && matches!(boxes.min_width, values::Size::Auto)
         && !scrolls(boxes.overflow_x);
-    let fits = (room.fits || source.is_table())
+    let stretches = room.justify.is_some_and(Justify::stretches);
+    let fits = (room.fits || source.is_table() && !stretches)
         && matches!(boxes.width, values::Size::Auto)
         && from_height.is_none();
     let needs_widths = follows_height
@@ -355,6 +357,18 @@ pub(crate) fn height_of(
     }
 }
 
+/// Whether a box in a cell of a table has no height as long as that of the cell is not
+/// known: [CSS Tables 3, row layout](https://drafts.csswg.org/css-tables-3/#row-layout).
+/// What is in it can be scrolled to, so the cell needs no room for it.
+fn waits_for_height(boxes: &BoxStyle) -> bool {
+    let is_part = match &boxes.height {
+        values::Size::Length(length) => length.has_percent(),
+        values::Size::Stretch => true,
+        _ => false,
+    };
+    is_part && matches!(boxes.overflow_y, Overflow::Auto | Overflow::Scroll)
+}
+
 /// The height with borders that the style alone gives, within its limits.
 pub(crate) fn definite_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> Option<Length> {
     if room.decided_height.is_some() {
@@ -363,7 +377,12 @@ pub(crate) fn definite_height(boxes: &BoxStyle, room: &Room, edges: &Edges) -> O
     if room.ignores_height {
         return None;
     }
-    let height = height_of(&boxes.height, boxes, room, edges)?;
+    let is_zero = room.awaits_height && waits_for_height(boxes);
+    let height = if is_zero {
+        edges.down()
+    } else {
+        height_of(&boxes.height, boxes, room, edges)?
+    };
     let least = height_of(&boxes.min_height, boxes, room, edges).unwrap_or(Length::ZERO);
     let most = height_of(&boxes.max_height, boxes, room, edges).unwrap_or(Length::MAX);
     Some(height.within(least, most))

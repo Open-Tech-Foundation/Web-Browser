@@ -58,6 +58,8 @@ PROPERTIES = {
     "clear": ["left", "right", "both", "both"],
     "direction": ["rtl", "ltr"],
     "aspect-ratio": ["1", "2/1", "1/3", "auto 1/2"],
+    "justify-self": ["center", "end", "safe end", "left", "self-start", "stretch", "normal"],
+    "justify-items": ["center", "right", "start"],
     "position": ["relative", "relative", "absolute", "absolute", "absolute", "fixed"],
     "top": INSETS, "bottom": INSETS, "left": INSETS, "right": INSETS,
 }

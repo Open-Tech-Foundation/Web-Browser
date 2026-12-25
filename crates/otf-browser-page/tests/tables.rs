@@ -236,6 +236,34 @@ fn positioned_boxes_refer_to_parts_of_tables() {
 }
 
 #[test]
+fn boxes_that_scroll_need_no_height_in_a_cell() {
+    // The cell is 50 high. What is in it is 200 high, but part of that can be reached.
+    for (own, expected) in [
+        ("height:100%;overflow:auto", "a: 0 0 30 50"),
+        (
+            "height:50%;min-height:30px;overflow:scroll",
+            "a: 0 10 30 30",
+        ),
+        ("height:100%;overflow:auto;display:flex", "a: 0 0 30 50"),
+        ("height:100%;overflow:hidden", "a: 0 0 30 200"),
+        ("height:100%", "a: 0 0 30 200"),
+        ("height:auto;overflow:auto", "a: 0 0 30 200"),
+    ] {
+        let html = format!(
+            "<table><tr><td style='height:50px;vertical-align:middle'><div id=a style='{own}'>\
+             <i style='height:200px'></i></div></table>"
+        );
+        check(&html, &[expected]);
+    }
+    // There is nothing that it could be a part of.
+    check(
+        "<table><tr><td><div id=a style='height:100%;overflow:auto'>\
+         <i style='height:200px'></i></div></table>",
+        &["a: 0 0 30 200"],
+    );
+}
+
+#[test]
 fn huge_spans_are_no_trouble() {
     // Columns that no cell begins in are one, and rows end with their group.
     check(

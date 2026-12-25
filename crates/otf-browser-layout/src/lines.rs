@@ -539,6 +539,7 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             width: inner.width - margin.across(),
             around_width: inner.width,
             around_height: inner.height,
+            awaits_height: inner.awaits_height,
             fits: true,
             ..Room::default()
         };

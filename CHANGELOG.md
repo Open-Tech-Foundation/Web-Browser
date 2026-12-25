@@ -40,6 +40,7 @@
   wide or slow.
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
 - `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
+- `justify-self` and `justify-items` for blocks.
 - `text-indent` only for the first lines of a block, justified text beside floating boxes,
   and the place of floating and positioned boxes where a line ends, also between text of
   both directions.
@@ -57,6 +58,8 @@
   `auto-fill` as its height allows if it has an `aspect-ratio`.
 - The tracks of a grid can be scrolled to, also if nothing is in them.
 - Text right in a box that is moved with `position: relative` moves once, not twice.
+- A box that can be scrolled, and whose height is a percentage, no longer makes the cell of
+  a table that it is in higher.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes,
   grids and alignment, with their shorthands, logical properties, `calc()` with percentages, and

@@ -78,6 +78,8 @@ pub struct LayoutBox {
     pub(crate) scrolls_window: bool,
     /// Whether it is an item of a flexbox or grid. Then it does not float.
     pub(crate) is_item: bool,
+    /// Whether it is a block in an inline box, which it cuts.
+    pub(crate) is_in_inline: bool,
     /// Whether it is somewhere in a cell of a table.
     pub(crate) is_in_cell: bool,
     /// How many columns and rows of a table it is for.
