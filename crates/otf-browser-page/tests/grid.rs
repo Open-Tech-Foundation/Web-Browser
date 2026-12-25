@@ -138,6 +138,47 @@ fn tracks_repeat_as_often_as_they_fit() {
 }
 
 #[test]
+fn percentages_count_for_how_often_tracks_repeat() {
+    let auto = "grid-template-columns:repeat(auto-fill,100px);";
+    let inside = |style: &str| {
+        format!(
+            "<div style='width:600px'>{}</div>",
+            grid(&format!("{auto}{style}"), &["grid-column:-2"])
+        )
+    };
+    for width in ["max-content", "min-content", "fit-content"] {
+        check(
+            &inside(&format!("width:{width};max-width:50%")),
+            &["g: 0 0 300 0", "a: 200 0 100 0"],
+        );
+    }
+    check(
+        &inside("width:max-content;max-width:300px;box-sizing:border-box;padding:0 10%"),
+        &["g: 0 0 220 0", "a: 60 0 100 0"],
+    );
+    check(&inside("float:left;max-width:50%"), &["g: 0 0 300 0"]);
+    check(
+        &inside("position:absolute;max-width:50%"),
+        &["g: 0 0 400 0"],
+    );
+    check(
+        &format!(
+            "<div style='width:600px;display:flex'>{}</div>",
+            grid(&format!("{auto}max-width:50%"), &["grid-column:-2"])
+        ),
+        &["g: 0 0 300 0"],
+    );
+    // In a box that is itself as wide as its content they are of nothing yet.
+    check(
+        &format!(
+            "<div style='width:600px'><div id=o style='float:left'>{}</div></div>",
+            grid(&format!("{auto}max-width:50%"), &[""])
+        ),
+        &["o: 0 0 100 0", "g: 0 0 50 0"],
+    );
+}
+
+#[test]
 fn tracks_follow_their_content() {
     let wide = "width:100px;height:10px";
     check(

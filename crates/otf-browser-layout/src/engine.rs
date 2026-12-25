@@ -150,8 +150,8 @@ pub(crate) struct Widths {
 /// The answers of a box.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
-    /// For the height that is known of the content.
-    widths: Vec<(Option<Length>, Widths)>,
+    /// For what is known of the box.
+    widths: Vec<(Known, Widths)>,
     /// The last one is the newest.
     answers: Vec<(Room, Answer)>,
     /// The last batch of changes in which they were thrown away.
@@ -410,16 +410,37 @@ pub(crate) fn widths<'c, 'a>(
     AskWidths {
         cx,
         id,
-        height,
+        known: (height, None),
         is_asked: false,
     }
 }
+
+/// The same, if the width of what is around it is known, which percentages are of. Few
+/// boxes need that to tell how wide their content is, and for others it is left out, so
+/// that more questions are the same.
+pub(crate) fn widths_within<'c, 'a>(
+    cx: &'c Cx<'a>,
+    id: BoxId,
+    height: Option<Length>,
+    around: Length,
+) -> AskWidths<'c, 'a> {
+    let uses = (cx.boxes.get(id)).is_some_and(LayoutBox::uses_width_around);
+    AskWidths {
+        cx,
+        id,
+        known: (height, uses.then_some(around)),
+        is_asked: false,
+    }
+}
+
+/// The height of the content of a box, and the width of what is around it, if known.
+type Known = (Option<Length>, Option<Length>);
 
 /// See [`widths`].
 pub(crate) struct AskWidths<'c, 'a> {
     cx: &'c Cx<'a>,
     id: BoxId,
-    height: Option<Length>,
+    known: Known,
     is_asked: bool,
 }
 
@@ -427,7 +448,7 @@ impl Future for AskWidths<'_, '_> {
     type Output = Widths;
 
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Widths> {
-        let (cx, id, height) = (self.cx, self.id, self.height);
+        let (cx, id, known) = (self.cx, self.id, self.known);
         if self.is_asked {
             return cx.widths.take().map_or(Poll::Pending, Poll::Ready);
         }
@@ -436,13 +457,13 @@ impl Future for AskWidths<'_, '_> {
         }
         let kept = cx.kept(id, |kept| {
             let mut all = kept.widths.iter();
-            all.find(|(of, _)| *of == height).map(|(_, widths)| *widths)
+            all.find(|(of, _)| *of == known).map(|(_, widths)| *widths)
         });
         if let Some(widths) = kept.flatten() {
             return Poll::Ready(widths);
         }
         self.is_asked = true;
-        *cx.next.borrow_mut() = Some(Box::pin(work_out_widths(Rc::clone(cx), id, height)));
+        *cx.next.borrow_mut() = Some(Box::pin(work_out_widths(Rc::clone(cx), id, known)));
         Poll::Pending
     }
 }
@@ -469,11 +490,12 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
 }
 
 /// Works out what [`widths`] asks.
-async fn work_out_widths(cx: Cx<'_>, id: BoxId, height: Option<Length>) {
+async fn work_out_widths(cx: Cx<'_>, id: BoxId, known: Known) {
+    let height = known.0;
     let widths = if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
         flex::widths_inside(&cx, id, height).await
     } else if cx.boxes.get(id).is_some_and(LayoutBox::is_grid) {
-        grid::widths_inside(&cx, id, height).await
+        grid::widths_inside(&cx, id, known).await
     } else {
         sizes::widths_inside(&cx, id, height).await
     };
@@ -481,7 +503,7 @@ async fn work_out_widths(cx: Cx<'_>, id: BoxId, height: Option<Length>) {
         if kept.widths.len() >= MAX_KEPT {
             kept.widths.remove(0);
         }
-        kept.widths.push((height, widths));
+        kept.widths.push((known, widths));
     });
     cx.widths.set(Some(widths));
 }

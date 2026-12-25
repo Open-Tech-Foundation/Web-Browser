@@ -135,6 +135,14 @@ pub enum TrackPart {
 pub struct TrackList(pub Arc<[TrackPart]>);
 
 impl TrackList {
+    /// Whether some are repeated as often as there is room.
+    #[must_use]
+    pub fn repeats_to_fill(&self) -> bool {
+        let is_open =
+            |part: &TrackPart| matches!(part, TrackPart::Repeat(Repeat::Fill | Repeat::Fit, _));
+        self.0.iter().any(is_open)
+    }
+
     /// `none`.
     pub(crate) fn none() -> Self {
         Self([].into())

@@ -5,10 +5,6 @@
 # "Bug" if we have it and it is wrong. "Fonts" waits for a change in OTF Fonts, and with
 # "Test" we keep our result, since the standard allows or asks for it. A test that passes must be taken off the list.
 
-[Bug: `auto-fill` leaves out percentages while a grid looks for its ideal width]
-css/css-grid/grid-definition/grid-auto-repeat-max-size-001.tentative.html 16,19
-css/css-grid/grid-definition/grid-auto-repeat-max-size-002.html 3-4
-
 [Not built: SVG, video and frames]
 css/css-flexbox/percentage-heights-013.html 3
 css/css-flexbox/svg-root-as-flex-item-006.html 1

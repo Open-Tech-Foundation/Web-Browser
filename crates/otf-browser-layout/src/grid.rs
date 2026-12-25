@@ -971,18 +971,27 @@ fn in_area(
 }
 
 /// How wide the columns are together, as narrow and as wide as they can be: §5.2. `height`
-/// is that of the content of the grid, if it is known.
-pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId, height: Option<Length>) -> Widths {
+/// is that of the content of the grid, and `around` the width that percentages are of, if
+/// they are known.
+pub(crate) async fn widths_inside(
+    cx: &Cx<'_>,
+    id: BoxId,
+    (height, around): (Option<Length>, Option<Length>),
+) -> Widths {
     let Some(source) = cx.boxes.get(id) else {
         return Widths::default();
     };
     let (style, flex) = (&source.style.grid, &source.style.flex);
     let boxes = &source.style.boxes;
-    let edges = Edges::new(source, Length::ZERO);
-    let room = Room::default();
+    let edges = Edges::new(source, around.unwrap_or_default());
+    let room = Room {
+        around_width: around.unwrap_or_default(),
+        ..Room::default()
+    };
     let limit = |size: &Wanted, is_across: bool| {
+        let is_known = is_across && around.is_some();
         let (size, edges) = match size {
-            Wanted::Length(length) if length.has_percent() => return None,
+            Wanted::Length(length) if length.has_percent() && !is_known => return None,
             Wanted::Length(_) if is_across => {
                 let all = sizes::width_of(size, Widths::default(), boxes, &room, &edges)?;
                 (all, edges.across())

@@ -48,6 +48,8 @@
   flexbox that wraps are as wide as all their lines.
 - An item of a flexbox that cannot shrink, and whose `flex-basis` is a percentage or its
   content, can be as narrow as its longest word where the smallest width is asked for.
+- A grid that repeats columns with `auto-fill` or `auto-fit` counts a percentage in its
+  `max-width` or padding when it is as wide as its content.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes,
   grids and alignment, with their shorthands, logical properties, `calc()` with percentages, and

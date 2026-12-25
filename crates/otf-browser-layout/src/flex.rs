@@ -452,7 +452,7 @@ impl Setting<'_> {
             content = Widths { least, most: least };
         } else {
             let height = sizes::height_inside(item.source, &room, edges);
-            let inside = engine::widths(cx, item.id, height).await;
+            let inside = engine::widths_within(cx, item.id, height, room.around_width).await;
             ratio = Ratio::new(boxes);
             content = sizes::with_ratio(inside, boxes, &room, edges);
             let (from, to) = sizes::limits_from_height(boxes, &room, edges);

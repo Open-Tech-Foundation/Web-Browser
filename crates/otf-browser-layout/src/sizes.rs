@@ -4,7 +4,7 @@ use otf_browser_style::BoxStyle;
 use otf_browser_style::values::{self, AutoLength, BoxSizing, LengthPercentage, Overflow};
 
 use crate::boxes::{Content, LayoutBox};
-use crate::engine::{Cx, Room, Widths, widths};
+use crate::engine::{Cx, Room, Widths, widths, widths_within};
 use crate::floats::{Side, cleared};
 use crate::{BoxId, Length, Sides, lines, replaced};
 
@@ -174,7 +174,13 @@ pub(crate) async fn width(
             .into_iter()
             .any(depends_on_content);
     let inside = if needs_widths {
-        widths(cx, id, height_inside(source, room, edges)).await
+        widths_within(
+            cx,
+            id,
+            height_inside(source, room, edges),
+            room.around_width,
+        )
+        .await
     } else {
         Widths::default()
     };
@@ -243,7 +249,8 @@ pub(crate) async fn filling(
     let content = match source.content {
         Content::Replaced(natural) => replaced::widths(source, natural, room, edges),
         _ if depends_on_content(&boxes.min_width) || depends_on_content(&boxes.max_width) => {
-            let inside = widths(cx, id, height_inside(source, room, edges)).await;
+            let height = height_inside(source, room, edges);
+            let inside = widths_within(cx, id, height, room.around_width).await;
             with_ratio(inside, boxes, room, edges)
         }
         _ => Widths::default(),

@@ -208,6 +208,20 @@ impl LayoutBox {
             || is_open(&boxes.max_height)
     }
 
+    /// Whether how wide its content is can depend on the width of what is around it: a grid
+    /// that repeats columns as often as there is room, in a percentage of that.
+    pub(crate) fn uses_width_around(&self) -> bool {
+        let boxes = &self.style.boxes;
+        let is_open = |size: &Size| matches!(size, Size::Length(length) if length.has_percent());
+        self.is_grid()
+            && self.style.grid.columns.repeats_to_fill()
+            && (is_open(&boxes.width)
+                || is_open(&boxes.min_width)
+                || is_open(&boxes.max_width)
+                || boxes.padding_left.has_percent()
+                || boxes.padding_right.has_percent())
+    }
+
     /// Whether text in it runs from right to left.
     pub(crate) fn is_rtl(&self) -> bool {
         self.style.direction.direction == TextDirection::Rtl
