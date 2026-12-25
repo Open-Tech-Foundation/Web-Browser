@@ -430,6 +430,10 @@ Neither is layout. A fragment says how far its contents reach on each side. `pag
 how far each box is scrolled, and paint and hit testing apply it. So scrolling never lays
 anything out.
 
+An inline box that begins with the space at a line's end has a piece there without a
+width. If it has no edge there either, hit testing and the rectangles that scripts get
+leave that piece out.
+
 A `sticky` box is laid out where it would be without that. The function `stick` tells how
 far to move it, given what is in view and the box that limits it.
 
