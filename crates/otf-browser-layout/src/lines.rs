@@ -5,9 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use otf_browser_style::values::{
-    AlignmentBaseline, BaselineShift, LineHeight, Overflow, TextDirection,
-};
+use otf_browser_style::values::{AlignmentBaseline, BaselineShift, Overflow, TextDirection};
 use otf_browser_style::{BoxStyle, Computed};
 
 use crate::block::{Flow, Inner};
@@ -102,8 +100,6 @@ struct InlinePart<'a> {
     /// If it is that box, where that is.
     edge: Option<Edge>,
     metrics: Metrics,
-    /// The height that it has in a line.
-    line: Length,
 }
 
 /// What is at the top or bottom of a line, with all that is aligned with it: §10.8.1 calls
@@ -122,8 +118,8 @@ struct Aligned {
 impl InlinePart<'_> {
     /// How far it reaches above and below the baseline that its `raise` is from.
     fn reach(&self) -> (Length, Length) {
-        let above = self.raise + self.metrics.ascent + leading(self.metrics, self.line);
-        (above, self.line - above)
+        let (above, below) = self.metrics.in_line();
+        (above + self.raise, below - self.raise)
     }
 
     /// What it is in a line, and how far that reaches above its baseline.
@@ -136,11 +132,6 @@ impl InlinePart<'_> {
         fragment.padding = self.padding;
         (above, fragment)
     }
-}
-
-/// What is added above letters to make them as high as a line: §10.8.1.
-fn leading(metrics: Metrics, line: Length) -> Length {
-    (line - metrics.ascent - metrics.descent).half()
 }
 
 /// How a box in a line stands to the one around it.
@@ -175,20 +166,15 @@ fn raise_of(
         // CSS leaves these two to us. These are the numbers that Fonts and Chrome have.
         BaselineShift::Sub => -Length::from_px(around.size / 5.0 + 1.0),
         BaselineShift::Super => Length::from_px(around.size / 3.0 + 1.0),
-        BaselineShift::Length(length) => Length::of(length, line_height(style, own)),
+        BaselineShift::Length(length) => {
+            let (above, below) = own.in_line();
+            Length::of(length, above + below)
+        }
         BaselineShift::Top => return Err(Edge::Top),
         BaselineShift::Bottom => return Err(Edge::Bottom),
         BaselineShift::Center => Length::ZERO,
     };
     Ok(around.raise + aligned + shift)
-}
-
-fn line_height(style: &Computed, own: Metrics) -> Length {
-    match style.font.line_height {
-        LineHeight::Normal => own.line,
-        LineHeight::Number(number) => Length::from_px(number * style.font.size.0),
-        LineHeight::Length(length) => Length::from_px(length),
-    }
 }
 
 impl<'a> Text<'a> {
@@ -211,11 +197,9 @@ impl<'a> Text<'a> {
         let is_rtl = source.style.direction.direction == TextDirection::Rtl;
         let mut open: Vec<(usize, Around)> = Vec::new();
         let root = around(&source.style, Length::ZERO, None);
-        let height = line_height(&source.style, root.metrics);
-        let above = root.metrics.ascent + leading(root.metrics, height);
         let mut text = Self {
             prepared: Rc::new(Nothing),
-            strut: (above, height - above),
+            strut: root.metrics.in_line(),
             pieces: Vec::new(),
             objects: Vec::new(),
             boxes: Vec::new(),
@@ -237,10 +221,9 @@ impl<'a> Text<'a> {
                     let edges = Edges::new(inner, width);
                     let margin = margins(&inner.style.boxes, width);
                     let metrics = cx.text.metrics(&inner.style);
-                    let line = line_height(&inner.style, metrics);
                     // §10.8.1: the box that is aligned is as high as its line height.
-                    let ascent = metrics.ascent + leading(metrics, line);
-                    let raise = raise_of(&inner.style, metrics, outside, ascent, line - ascent);
+                    let (above, below) = metrics.in_line();
+                    let raise = raise_of(&inner.style, metrics, outside, above, below);
                     let left = [margin.left, edges.border.left, edges.padding.left];
                     let right = [margin.right, edges.border.right, edges.padding.right];
                     let start = if is_rtl { right } else { left };
@@ -262,7 +245,6 @@ impl<'a> Text<'a> {
                             Err(_) => Some(text.boxes.len()),
                         },
                         edge: raise.err(),
-                        line,
                         metrics,
                     };
                     let inside = around(&inner.style, part.raise, part.apart);
@@ -318,7 +300,7 @@ impl<'a> Text<'a> {
                             Err(edge) => object.edge = Some(edge),
                         }
                         PieceKind::Object {
-                            width: object.width.or_zero(),
+                            width: object.width,
                             ascent,
                             descent: below,
                         }

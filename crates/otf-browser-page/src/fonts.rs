@@ -109,8 +109,9 @@ impl Fonts {
         let stack = self.stack(font);
         let size = font.size.0;
         let assumed = FontSizes::assumed(size);
-        let metrics = stack.shapers.first();
-        let metrics = metrics.and_then(|shaper| shaper.font().metrics(font_size(font)).ok());
+        let first = stack.shapers.first().map(|shaper| shaper.font());
+        let metrics = first.and_then(|first| first.metrics(font_size(font)).ok());
+        let whole = first.map(|first| set::WholePixelMetrics::new(first, font_size(font)));
         let or = |given: Option<f32>, other: f64| given.map_or(other, f64::from);
         FontSizes {
             size,
@@ -122,7 +123,7 @@ impl Fonts {
             zero_width: size * stack.zero,
             ideograph_width: size * stack.ideograph,
             line_height: or(
-                metrics.as_ref().map(|m| m.line_height()),
+                whole.map(|m| m.ascent + m.descent + m.line_gap),
                 assumed.line_height,
             ),
         }
@@ -209,13 +210,20 @@ fn px(length: Length) -> f32 {
 impl TextMeasure for Fonts {
     fn metrics(&self, style: &Computed) -> Metrics {
         let first = self.stack(&style.font).shapers.first();
-        let metrics = first.and_then(|shaper| shaper.font().metrics(size(style)).ok());
-        metrics.map_or_else(Metrics::default, |metrics| Metrics {
+        let Some(font) = first.map(|shaper| shaper.font()) else {
+            return Metrics::default();
+        };
+        let size = size(style);
+        let x_height = font.metrics(size).ok().and_then(|own| own.x_height);
+        let metrics = set::WholePixelMetrics::new(font, size);
+        let (above, below) = metrics.leading(line_height(style));
+        Metrics {
             ascent: length(metrics.ascent),
-            descent: length(-metrics.descent),
-            x_height: length(metrics.x_height.unwrap_or(size(style) / 2.0)),
-            line: length(metrics.line_height()),
-        })
+            descent: length(metrics.descent),
+            x_height: length(x_height.unwrap_or(size / 2.0)),
+            space_above: length(above),
+            space_below: length(below),
+        }
     }
 
     fn prepare<'a>(&'a self, paragraph: &Paragraph<'a>) -> Option<Box<dyn Prepared + 'a>> {
@@ -270,6 +278,7 @@ impl TextMeasure for Fonts {
         let mut options = set::LayoutOptions::new(size)
             .line_height(line_height(block))
             .align(align)
+            .whole_pixels(true)
             .indent(px(paragraph.indent))
             .shape(shape);
         options.white_space = white_space(block);

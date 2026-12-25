@@ -30,9 +30,8 @@ CASES, SEED = 2000, 1
 # Both use 1/64 of a pixel, but Chrome cuts off where we round, and percentages and
 # ratios of that make it more.
 CLOSE = 0.3
-# Chrome makes the ascent and descent of a font whole pixels. In these sizes of Noto Sans
-# they nearly are, but every line can add some of the difference.
-CLOSE_WITH_TEXT = 1.0
+# On Linux, Chrome takes a pixel from the ascent for the descent in some sizes of a font.
+# In these of Noto Sans it does not.
 TEXT_SIZES = ["17px", "27px"]
 
 LENGTHS = ["0", "5px", "10px", "17px", "40px", "120px", "300px", "10%", "50%", "100%", "150%",
@@ -306,7 +305,6 @@ def some_in_chrome(program, pages):
 
 
 def differs(page, a, b):
-    close = CLOSE_WITH_TEXT if TEXT in page else CLOSE
     # Scripts only get whole pixels for these, and none for boxes without a size.
     a = {name: place for name, place in a.items() if "-inside" not in name or name in b}
     # An empty inline element has a place in Chrome for scripts, but often no size.
@@ -314,7 +312,7 @@ def differs(page, a, b):
         b = {name: place for name, place in b.items() if any(place[2:])}
         a = {name: place for name, place in a.items() if name in b or place[2] and place[3]}
     return a.keys() != b.keys() or any(
-        abs(x - y) > (1.5 if "-inside" in name else close) for name in a for x, y in zip(a[name], b[name]))
+        abs(x - y) > (1.5 if "-inside" in name else CLOSE) for name in a for x, y in zip(a[name], b[name]))
 
 
 def smaller(page):

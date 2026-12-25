@@ -35,7 +35,7 @@ pub trait Prepared {
     fn line(&self, at: usize, x: Length, width: Length) -> Option<Line>;
 }
 
-/// How high a font is.
+/// How high a font is, and a line of it, in the style that was asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Metrics {
     /// Above the baseline.
@@ -44,8 +44,21 @@ pub struct Metrics {
     pub descent: Length,
     /// The height of a small letter.
     pub x_height: Length,
-    /// The height of a line, if there is nothing else in it.
-    pub line: Length,
+    /// What the line height adds above that, which can be less than nothing.
+    pub space_above: Length,
+    /// The same below.
+    pub space_below: Length,
+}
+
+impl Metrics {
+    /// How far text reaches above and below the baseline with the space for its line
+    /// height: §10.8.1.
+    pub(crate) fn in_line(&self) -> (Length, Length) {
+        (
+            self.ascent + self.space_above,
+            self.descent + self.space_below,
+        )
+    }
 }
 
 /// Text to lay out, and what stands in it.

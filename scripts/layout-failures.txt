@@ -5,15 +5,6 @@
 # "Bug" if we have it and it is wrong. "Fonts" waits for a change in OTF Fonts, and with
 # "Test" we keep our result, since the standard allows or asks for it. A test that passes must be taken off the list.
 
-[Fonts: a no-break space at the end of a line has no width]
-css/CSS2/positioning/inline-static-position-001.html 4
-
-[Fonts: a negative margin after something too wide does not make room in its line]
-css/CSS2/linebox/inline-negative-margin-001.html 6
-
-[Fonts: something in a line that is less than nothing wide, with its margins]
-css/CSS2/linebox/inline-negative-margin-001.html 10
-
 [Not built: SVG, video and frames]
 css/css-flexbox/percentage-heights-013.html 3
 css/css-flexbox/svg-root-as-flex-item-006.html 1

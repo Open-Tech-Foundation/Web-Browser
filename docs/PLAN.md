@@ -160,8 +160,8 @@ The dedicated engine, in this order. Its design is in
 - [x] `vertical-align: top` and `bottom` for inline boxes
 - [x] Fonts: inline boxes that begin with a space where a line ends, and that end with
   spaces that hang (upstream)
-- [ ] Fonts: ascent and descent in whole pixels. The option for lines is there; inline
-  boxes and `vertical-align` need the same numbers (upstream)
+- [x] Fonts: ascent and descent in whole pixels, for lines, inline boxes and
+  `vertical-align` (upstream)
 - [ ] `text-align-last` and `unicode-bidi`
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox

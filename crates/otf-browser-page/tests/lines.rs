@@ -1,7 +1,7 @@
 //! Lines of text, with the fonts that come with the browser.
 //!
 //! Boxes of a known size stand in for words where the place matters. Text of 16 pixels in
-//! lines of 20 has its baseline 16.203125 below the top of the line.
+//! lines of 20 has its baseline 16 below the top of the line.
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -35,11 +35,7 @@ fn check(html: &str, expected: &[&str]) {
 fn lines_break_where_there_is_no_more_room() {
     check(
         "<p id=p><i id=a></i> <i id=b></i> <i id=c></i>",
-        &[
-            "p: 0 0 100 40",
-            "a: 0 6.203125 40 10",
-            "c: 0 26.203125 40 10",
-        ],
+        &["p: 0 0 100 40", "a: 0 6 40 10", "c: 0 26 40 10"],
     );
     check("<p id=p>a<br>b<br>", &["p: 0 0 100 40"]);
     check("<p id=p><br><br>", &["p: 0 0 100 40"]);
@@ -71,7 +67,7 @@ fn lines_are_aligned() {
     for (style, x) in cases {
         check(
             &format!("<p style='{style}'><i id=a></i>"),
-            &[&format!("a: {x} 6.203125 40 10")],
+            &[&format!("a: {x} 6 40 10")],
         );
     }
 }
@@ -84,8 +80,8 @@ fn floating_boxes_in_a_line() {
         &[
             "p: 0 0 100 40",
             "f: 0 0 30 30",
-            "a: 30 6.203125 40 10",
-            "b: 30 26.203125 40 10",
+            "a: 30 6 40 10",
+            "b: 30 26 40 10",
         ],
     );
     // Also where the line ends, but not after a break.
@@ -101,17 +97,17 @@ fn floating_boxes_in_a_line() {
     check(
         "<p id=p><span style='padding-left:40px'><i></i><br><i id=a></i>\
          <b id=f style='float:left;width:50px;height:5px'></b></span>",
-        &["f: 0 20 50 5", "a: 50 26.203125 40 10"],
+        &["f: 0 20 50 5", "a: 50 26 40 10"],
     );
     // Below it, if there is no room left.
     check(
         "<p id=p><i></i><i id=a></i><b id=f style='float:right;width:30px;height:5px'></b><i></i>",
-        &["p: 0 0 100 40", "f: 70 20 30 5", "a: 40 6.203125 40 10"],
+        &["p: 0 0 100 40", "f: 70 20 30 5", "a: 40 6 40 10"],
     );
     // A line goes on below what leaves too little room.
     check(
         "<p id=p><b style='float:left;width:70px;height:33px'></b><i id=a></i>",
-        &["p: 0 0 100 53", "a: 0 39.203125 40 10"],
+        &["p: 0 0 100 53", "a: 0 39 40 10"],
     );
     // After the last break it is below the text.
     check(
@@ -124,13 +120,13 @@ fn floating_boxes_in_a_line() {
 fn inline_boxes_have_edges() {
     check(
         "<p id=p><span id=s style='padding:3px 5px;border:1px solid;margin:50px 2px'><i id=a></i></span>",
-        &["p: 0 0 100 20", "a: 8 6.203125 40 10"],
+        &["p: 0 0 100 20", "a: 8 6 40 10"],
     );
     let laid = Laid::new(&format!(
         "{STYLE}<p><span id=s style='padding:3px 5px;border:1px solid'><i></i></span>"
     ));
     // As high as the font, whatever the line height, and its edges.
-    assert_eq!(laid.show("s"), "s: 0 -4.90625 52 29.796875");
+    assert_eq!(laid.show("s"), "s: 0 -5 52 30");
 }
 
 #[test]
@@ -141,24 +137,21 @@ fn boxes_are_aligned_in_the_line() {
              <i style='height:60px'></i>"
         )
     };
-    // The large one reaches 60 up from the baseline, and the text 3.796875 below it.
+    // The large one reaches 60 up from the baseline, and the text 4 below it.
     for (align, y) in [
         ("baseline", "50"),
         ("top", "0"),
-        ("bottom", "53.796875"),
+        ("bottom", "54"),
         ("5px", "45"),
         ("-3px", "53"),
         ("50%", "40"),
     ] {
-        check(
-            &page(align),
-            &["p: 0 0 100 63.796875", &format!("a: 0 {y} 40 10")],
-        );
+        check(&page(align), &["p: 0 0 100 64", &format!("a: 0 {y} 40 10")]);
     }
     // The baseline of a box with lines is that of its last one.
     check(
         "<p><i id=a style='height:auto'>a<br>b</i><i id=b></i>",
-        &["a: 0 0 40 40", "b: 40 26.203125 40 10"],
+        &["a: 0 0 40 40", "b: 40 26 40 10"],
     );
     // Not if it clips them.
     check(
@@ -309,12 +302,9 @@ fn a_font_is_found_by_its_name() {
 fn inline_boxes_go_to_the_top_and_bottom_of_their_line() {
     let text = "<div id=d style='width:300px'><i style='height:0'></i>";
     // The object reaches 20 pixels below the baseline that it shares with the empty box
-    // around it, which itself reaches 6.203125 above.
+    // around it, which itself reaches 6 above.
     let object = "<i id=o style='height:10px;vertical-align:-20px'></i>";
-    for (edge, place) in [
-        ("top", "o: 80 16.203125 40 10"),
-        ("bottom", "o: 80 50 40 10"),
-    ] {
+    for (edge, place) in [("top", "o: 80 16 40 10"), ("bottom", "o: 80 50 40 10")] {
         check(
             &format!(
                 "{text}<i id=h style='height:60px;vertical-align:top'></i>\
@@ -341,12 +331,12 @@ fn a_float_is_not_above_the_word_that_it_is_in() {
     let float = "<b id=f style='float:left;width:30px;height:5px'></b>";
     check(
         &format!("<p id=p><i></i> <u style='white-space:nowrap'><i id=a></i>{float}<i></i></u>"),
-        &["a: 0 26.203125 40 10", "f: 0 40 30 5"],
+        &["a: 0 26 40 10", "f: 0 40 30 5"],
     );
     // It is beside what comes before a space.
     check(
         &format!("<p id=p><i id=a></i> {float}<i></i>"),
-        &["a: 30 6.203125 40 10", "f: 0 0 30 5"],
+        &["a: 30 6 40 10", "f: 0 0 30 5"],
     );
 }
 
@@ -444,4 +434,39 @@ fn nobody_scrolls_to_spaces_that_hang() {
     }
     assert!(reach("", "wordword").1 > 9.0);
     assert!(reach("", "<b style='margin-right:-60px'>wordword</b>").1 > 9.0);
+}
+
+#[test]
+fn fonts_are_whole_pixels_high() {
+    // Unrounded, Noto Sans is 18.17 above and 4.98 below at 17 pixels. Each line with an
+    // inline box would be a little higher than one without.
+    let lines = "a<br><span>b</span><br>".repeat(20);
+    check(
+        &format!("<p id=p style='font-size:17px;line-height:24px'>{lines}"),
+        &["p: 0 0 100 960"],
+    );
+    check(
+        &format!("<p id=p style='font-size:17px;line-height:normal'>{lines}"),
+        &["p: 0 0 100 920"],
+    );
+}
+
+#[test]
+fn what_is_less_than_nothing_wide_makes_room() {
+    // The second reaches back over the first, so the line has room again.
+    check(
+        "<p id=p style='width:30px'><i></i><i id=a style='width:10px;margin-left:-30px'></i>",
+        &["p: 0 0 30 20", "a: 10 6 10 10"],
+    );
+}
+
+#[test]
+fn a_no_break_space_at_the_end_of_a_line_takes_room() {
+    let width = |text: &str| {
+        let laid = Laid::new(&format!("{STYLE}<b id=f style='float:left'>{text}</b>"));
+        laid.show("f")
+    };
+    assert_eq!(width("word "), width("word"));
+    assert_ne!(width("word&nbsp;"), width("word"));
+    assert_eq!(width("word&nbsp;"), width("&nbsp;word"));
 }

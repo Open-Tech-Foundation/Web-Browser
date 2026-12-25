@@ -402,6 +402,8 @@ Freeing the trees goes through a list as well.
   allows.
 - Percentages and `calc()` are computed in `f64` and rounded once. Widths of text are
   rounded once, when they come in.
+- The ascent and descent of a font, and the space above a line's text, are whole pixels,
+  as in Chrome ([RESEARCH §1.4](RESEARCH.md#14-line-heights-in-chrome)). Fonts rounds them.
 - Shares of a row, as in flexboxes, are rounded so that they add up to the whole.
 
 ### 8.5 Text
