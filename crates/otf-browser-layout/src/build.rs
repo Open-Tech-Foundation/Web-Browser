@@ -4,10 +4,11 @@ use std::sync::{Arc, LazyLock};
 use otf_browser_dom::{NodeData, NodeId};
 use otf_browser_style::values::{
     AutoLength, Display, Inside, LengthPercentage, Outside, Position, TablePart, TextDirection,
-    TextIndent,
+    TextIndent, UnicodeBidi,
 };
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
+use crate::bidi::Bidi;
 use crate::boxes::{BoxTree, Content, Item, LayoutBox, Lines};
 use crate::text::OBJECT;
 use crate::{BoxId, LimitReached, Source, Special, white_space};
@@ -44,6 +45,10 @@ fn anonymous(style: &Computed) -> Computed {
 /// thing in the box around them. Items stand for themselves.
 fn anonymous_lines(style: &Computed, is_first: bool) -> Computed {
     let mut own = anonymous(style);
+    if style.boxes.unicode_bidi != UnicodeBidi::Normal {
+        // The text in it is still that of the box around it.
+        Arc::make_mut(&mut own.boxes).unicode_bidi = style.boxes.unicode_bidi;
+    }
     if !is_first && !style.boxes.display.has_items() {
         Arc::make_mut(&mut own.text).indent = TextIndent {
             length: LengthPercentage::ZERO,
@@ -140,6 +145,7 @@ struct Open {
     /// Whose style text has here, the innermost last: inline boxes, and elements without
     /// a box, for which it is false.
     owners: Vec<(BoxId, bool)>,
+    bidi: Bidi,
     inlines: Vec<BoxId>,
 }
 
@@ -156,6 +162,7 @@ impl Open {
             lines: Lines::default(),
             after_space: true,
             owners: Vec::new(),
+            bidi: Bidi::default(),
             inlines: Vec::new(),
         }
     }
@@ -228,12 +235,14 @@ impl BoxTree {
         let old = std::mem::replace(&mut container.content, Content::Blocks(Vec::new()));
         let inlines = std::mem::take(&mut container.inlines);
         let kind = Kind::around(container.style.boxes.display);
+        let mut open = Open::new(id, kind, false);
+        open.bidi = Bidi::of_block(id, &container.style);
         let mut builder = Builder {
             source,
             tree: self,
             changed,
             now,
-            open: vec![Open::new(id, kind, false)],
+            open: vec![open],
             outdated,
         };
         builder.walk(node.unwrap_or(source.document.root()))?;
@@ -362,7 +371,10 @@ impl BoxTree {
         // Whether there are lines at all can depend on the edges of an inline box, and one
         // that a block has cut is in several.
         let is_inline = matches!(old.content, Content::Inline);
-        if impact == Impact::Boxes || (is_inline && impact == Impact::Layout) {
+        // The characters that stand for `unicode-bidi` are those of a direction.
+        let has_other_codes = old.style.boxes.unicode_bidi != UnicodeBidi::Normal
+            && old.style.direction.direction != new.computed.direction.direction;
+        if impact == Impact::Boxes || has_other_codes || (is_inline && impact == Impact::Layout) {
             return Impact::Boxes;
         }
         // Missing parts of tables have their style from the element that they are in.
@@ -571,6 +583,7 @@ impl Builder<'_, '_> {
                 if let Some(open) = self.open.last_mut() {
                     let id = open.owners.last().map_or(open.id, |(id, _)| *id);
                     let range = open.lines.mark('\n');
+                    open.bidi.end();
                     open.lines.items.push(Item::Break { id, range });
                     open.after_space = true;
                 }
@@ -588,6 +601,8 @@ impl Builder<'_, '_> {
                 let content = Content::Inline;
                 let id = self.create(style.clone(), Some(node), content)?;
                 if let Some(open) = self.open.last_mut() {
+                    let outside = open.owners.last().map_or(open.id, |(id, _)| *id);
+                    open.bidi.open(id, outside, style, &open.lines);
                     open.lines.items.push(Item::Open { id, is_first: true });
                     open.owners.push((id, true));
                     open.inlines.push(id);
@@ -605,7 +620,9 @@ impl Builder<'_, '_> {
                 }
                 self.place(id, style)?;
                 let kind = Kind::around(style.boxes.display);
-                self.open.push(Open::new(id, kind, false));
+                let mut open = Open::new(id, kind, false);
+                open.bidi = Bidi::of_block(id, style);
+                self.open.push(open);
                 Ok(Some(Entered::Container(id)))
             }
         }
@@ -829,6 +846,7 @@ impl Builder<'_, '_> {
                 open.blocks.push(id);
             }
         } else if let Some(open) = self.open.last_mut() {
+            open.bidi.begin(&mut open.lines);
             let range = open.lines.mark(OBJECT);
             open.lines.items.push(Item::Atom { id, range });
             open.after_space = false;
@@ -845,6 +863,12 @@ impl Builder<'_, '_> {
             return;
         };
         let mode = owner.style.text.white_space;
+        if !open.bidi.is_empty() {
+            let mut collapsed = String::new();
+            white_space::add(&mut collapsed, text, mode, &mut open.after_space);
+            open.bidi.add_text(&collapsed, id, &mut open.lines);
+            return;
+        }
         let start = open.lines.text.len();
         white_space::add(&mut open.lines.text, text, mode, &mut open.after_space);
         let range = start..open.lines.text.len();
@@ -854,9 +878,15 @@ impl Builder<'_, '_> {
     }
 
     fn close_inline(&mut self, id: BoxId) {
+        // An empty one with edges has a place among the text around it.
+        let has_edge = self.has_edge(id, true) || self.has_edge(id, false);
         if let Some(open) = self.open.last_mut() {
+            if has_edge {
+                open.bidi.begin(&mut open.lines);
+            }
             open.owners.pop();
             open.lines.items.push(Item::Close { id, is_last: true });
+            open.bidi.close(id, &mut open.lines);
         }
     }
 
@@ -867,6 +897,7 @@ impl Builder<'_, '_> {
             return Ok(());
         };
         let mut lines = std::mem::take(&mut open.lines);
+        open.bidi.end();
         let has_lines = self.has_lines(&lines) && !(self.has_items_in(open.id) && is_blank(&lines));
         let cut = open.owners.iter().filter(|(_, is_box)| *is_box);
         let cut: Vec<BoxId> = cut.map(|(id, _)| *id).collect();

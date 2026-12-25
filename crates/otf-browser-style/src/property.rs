@@ -219,7 +219,8 @@ impl Property {
             | Self::WhiteSpaceCollapse
             | Self::TextTransform
             | Self::ListStyleType
-            | Self::ListStylePosition => Impact::Boxes,
+            | Self::ListStylePosition
+            | Self::UnicodeBidi => Impact::Boxes,
             _ => Impact::Layout,
         }
     }

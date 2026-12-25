@@ -41,6 +41,7 @@
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
 - `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
 - `justify-self` and `justify-items` for blocks.
+- `unicode-bidi`, and with it `<bdi>`, `<bdo>` and the `dir` attribute in a line.
 - `text-indent` only for the first lines of a block, justified text beside floating boxes,
   and the place of floating and positioned boxes where a line ends, also between text of
   both directions.

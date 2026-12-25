@@ -7,6 +7,12 @@ fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n')
 }
 
+/// The characters of Unicode that only tell the order of others. CSS Text §4.1.1 looks for
+/// white space as if they were not there.
+fn is_control(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// Adds text to that of the lines.
 ///
 /// `after_space` is whether a space here would follow another one, or start the text.
@@ -29,7 +35,7 @@ pub(crate) fn add(out: &mut String, text: &str, mode: WhiteSpaceCollapse, after_
         let (word, spaces) = rest.split_at(end);
         if !word.is_empty() {
             out.push_str(word);
-            *after_space = false;
+            *after_space &= word.chars().all(is_control);
         }
         let end = spaces.find(|c| !is_space(c)).unwrap_or(spaces.len());
         let (spaces, after) = spaces.split_at(end);
@@ -65,6 +71,15 @@ mod tests {
         assert_eq!(
             all(&["a\u{a0} \u{a0}b\u{3000}c"], mode),
             "a\u{a0} \u{a0}b\u{3000}c"
+        );
+    }
+
+    #[test]
+    fn collapses_around_controls() {
+        let mode = WhiteSpaceCollapse::Collapse;
+        assert_eq!(
+            all(&["a \u{2067} b\u{2069} c"], mode),
+            "a \u{2067}b\u{2069} c"
         );
     }
 

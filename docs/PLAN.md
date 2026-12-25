@@ -162,7 +162,10 @@ The dedicated engine, in this order. Its design is in
   spaces that hang (upstream)
 - [x] Fonts: ascent and descent in whole pixels, for lines, inline boxes and
   `vertical-align` (upstream)
-- [ ] `text-align-last` and `unicode-bidi`
+- [x] `unicode-bidi`
+- [ ] `text-align-last` (waits for Fonts)
+- [ ] Fonts: the sides of an inline box by its own direction, spaces that end a line before
+  a bidi control, and long lines with many inline boxes (upstream)
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox
 - [x] Grid

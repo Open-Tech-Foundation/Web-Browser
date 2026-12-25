@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bidi;
 mod block;
 mod boxes;
 mod build;

@@ -50,6 +50,8 @@ PAGES = {
     'text-pre': '<pre>'+'a\n'*1000000,
     'text-rtl': '<p dir=rtl>'+'אב '*1000000,
     'text-mixed-bidi': '<p>'+'א a 1 '*500000,
+    'text-isolates': '<p>'+'<bdi dir=rtl>'*1000+'<br>a'*300000,
+    'text-overrides': '<pre>'+'<bdo dir=rtl>'*200+'a\n'*1000000,
     'text-combining': '<p>a'+'\u0301'*1000000,
     'text-soft-hyphens': '<div style="width:100px">'+'a\u00ad'*1000000,
     'text-justify': '<div style="text-align:justify;width:60px">'+'a b c '*300000,

@@ -145,6 +145,8 @@ INLINE = {
                        "5px", "-10px", "50%"],
     "letter-spacing": ["2px", "-1px"],
     "position": ["relative", "relative", "absolute"],
+    "direction": ["rtl", "ltr"],
+    "unicode-bidi": ["isolate", "embed", "bidi-override", "isolate-override", "plaintext"],
     "top": ["5px", "auto"], "left": ["5px", "50%"], "right": ["0"],
 }
 IN_BLOCK = {

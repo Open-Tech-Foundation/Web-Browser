@@ -8,7 +8,8 @@ use otf_browser_layout::text::{
     Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextMeasure,
 };
 use otf_browser_style::values::{
-    self, Family, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode, WhiteSpaceCollapse,
+    self, Family, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode, UnicodeBidi,
+    WhiteSpaceCollapse,
 };
 use otf_browser_style::{Computed, FontStyle};
 use otf_fonts_core::{Font, Tag, Variations};
@@ -274,6 +275,10 @@ impl TextMeasure for Fonts {
             TextDirection::Rtl => Direction::RightToLeft,
         };
         let mut shape = ShapeOptions::new(size).direction(direction);
+        if block.boxes.unicode_bidi == UnicodeBidi::Plaintext {
+            // The first letter that has one tells it, for each paragraph.
+            shape.direction = None;
+        }
         shape.max_len = MAX_TEXT;
         let align = match text.align {
             TextAlign::Start | TextAlign::MatchParent => set::Align::Start,

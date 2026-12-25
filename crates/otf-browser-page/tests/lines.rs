@@ -470,3 +470,96 @@ fn a_no_break_space_at_the_end_of_a_line_takes_room() {
     assert_ne!(width("word&nbsp;"), width("word"));
     assert_eq!(width("word&nbsp;"), width("&nbsp;word"));
 }
+
+#[test]
+fn unicode_bidi_orders_what_is_in_a_box() {
+    // Boxes that stand like letters go where the text around them does.
+    let two = "<i id=a></i><i id=b style='width:20px'></i>";
+    for (style, expected) in [
+        ("direction:rtl", ["a: 0 6 40 10", "b: 40 6 20 10"]),
+        (
+            "direction:rtl;unicode-bidi:isolate",
+            ["a: 20 6 40 10", "b: 0 6 20 10"],
+        ),
+        (
+            "direction:rtl;unicode-bidi:embed",
+            ["a: 20 6 40 10", "b: 0 6 20 10"],
+        ),
+        (
+            "direction:rtl;unicode-bidi:bidi-override",
+            ["a: 20 6 40 10", "b: 0 6 20 10"],
+        ),
+        (
+            "direction:rtl;unicode-bidi:isolate-override",
+            ["a: 20 6 40 10", "b: 0 6 20 10"],
+        ),
+        (
+            "direction:rtl;unicode-bidi:plaintext",
+            ["a: 0 6 40 10", "b: 40 6 20 10"],
+        ),
+    ] {
+        check(&format!("<p><span style='{style}'>{two}</span>"), &expected);
+    }
+    // For a block it is what is right in it, also after a break and another block.
+    check(
+        &format!(
+            "<p style='direction:rtl;unicode-bidi:bidi-override;text-align:left'>{two}<br>\
+             <i id=c></i><i id=d style='width:10px'></i></p>"
+        ),
+        &[
+            "a: 20 6 40 10",
+            "b: 0 6 20 10",
+            "c: 10 26 40 10",
+            "d: 0 26 10 10",
+        ],
+    );
+    check(
+        "<p><span style='direction:rtl;unicode-bidi:isolate'><i id=a></i><i id=b></i>\
+         <u style='display:block;height:5px'></u><i id=c></i><i id=d></i></span>",
+        &[
+            "a: 40 6 40 10",
+            "b: 0 6 40 10",
+            "c: 40 31 40 10",
+            "d: 0 31 40 10",
+        ],
+    );
+}
+
+#[test]
+fn empty_boxes_with_unicode_bidi_have_their_place() {
+    // It is not part of the text after it, which runs the other way than the line.
+    let page = |style: &str| {
+        format!("<p style='direction:rtl'><span id=s style='padding-left:10px;{style}'></span>a")
+    };
+    let place = |style: &str| Laid::new(&format!("{STYLE}{}", page(style))).show("s");
+    assert_eq!(place("unicode-bidi:isolate"), "s: 90 -1 10 22");
+}
+
+#[test]
+fn plaintext_finds_its_own_direction() {
+    let style = "unicode-bidi:plaintext";
+    check(
+        &format!("<p style='{style}'>\u{5d0}<i id=a></i><br>a<br><i id=b></i>"),
+        &["b: 0 46 40 10"],
+    );
+    let laid = Laid::new(&format!(
+        "{STYLE}<p style='{style}'><i id=a></i>\u{5d0}<br><i id=b></i>x"
+    ));
+    assert_eq!(laid.show("a"), "a: 60 6 40 10");
+    assert_eq!(laid.show("b"), "b: 0 26 40 10");
+}
+
+#[test]
+fn boxes_with_unicode_bidi_and_nothing_else_make_no_line() {
+    let empty = "<span style='unicode-bidi:isolate'></span>";
+    check(&format!("<p id=p>{empty}"), &["p: 0 0 100 0"]);
+    check(&format!("<p id=p><i></i><br>{empty}"), &["p: 0 0 100 20"]);
+    check(
+        "<p id=p><i></i><span style='unicode-bidi:isolate'><br></span>",
+        &["p: 0 0 100 20"],
+    );
+    check(
+        "<p id=p><span style='unicode-bidi:bidi-override'><i></i><br></span>",
+        &["p: 0 0 100 20"],
+    );
+}
