@@ -543,8 +543,9 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             Overflow::Visible | Overflow::Clip
         );
         // A flexbox or grid stands on its first line, and does so also if it clips.
-        let has_items = child.is_flexbox() || child.is_grid();
-        let baseline = fragment.baselines.filter(|_| has_items || !clips);
+        let has_items = child.is_flexbox() || child.is_grid() || child.is_table();
+        let has_lines = !clips && !fragment.has_only_tables;
+        let baseline = fragment.baselines.filter(|_| has_items || has_lines);
         let baseline = baseline.map(|(first, last)| if has_items { first } else { last });
         objects.push(Object {
             margin,
@@ -890,11 +891,16 @@ impl Text<'_> {
         let baseline = top + line.baseline;
         let first = flow.baselines.map_or(baseline, |(first, _)| first);
         flow.baselines = Some((first, baseline));
+        flow.has_only_tables = false;
         flow.follows.left = flow.follows.left.min(inner.left + line.x);
         flow.follows.right = flow.follows.right.max(inner.left + line.x + line.width);
         flow.follows.bottom = flow.follows.bottom.max(top + line.height);
         let mut put = |x: Length, y: Length, margin: Sides, fragment: Arc<Fragment>| {
-            let child = cx.boxes.get(fragment.source);
+            // Text right in a block already moves with that block.
+            let is_moved = |child: &&LayoutBox| {
+                fragment.text.is_none() || matches!(child.content, Content::Inline)
+            };
+            let child = cx.boxes.get(fragment.source).filter(is_moved);
             let moved = child.map(|child| positioned::moved(cx, child, inner));
             let moved = moved.unwrap_or_default();
             let at = Point {

@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use otf_browser_dom::{Document, NodeId};
-use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, Size, TextDirection};
+use otf_browser_style::values::{
+    Display, Float, Inside, Overflow, Position, Size, TablePart, TextDirection,
+};
 use otf_browser_style::{Computed, Style};
 
 use crate::flex;
@@ -28,6 +30,16 @@ pub enum Special {
     Replaced(Natural),
     /// It ends the line.
     LineBreak,
+    /// A cell of a table that takes several columns and rows. No rows mean all that follow
+    /// in its group. It only counts for a box that is a cell.
+    Cell {
+        /// How many columns.
+        columns: u32,
+        /// How many rows.
+        rows: u32,
+    },
+    /// It describes so many columns of a table. It only counts for a box that does that.
+    Columns(u32),
 }
 
 /// The size that something has on its own, in CSS pixels, so far as it has one.
@@ -66,6 +78,10 @@ pub struct LayoutBox {
     pub(crate) scrolls_window: bool,
     /// Whether it is an item of a flexbox or grid. Then it does not float.
     pub(crate) is_item: bool,
+    /// Whether it is somewhere in a cell of a table.
+    pub(crate) is_in_cell: bool,
+    /// How many columns and rows of a table it is for.
+    pub(crate) spans: (u32, u32),
     /// The last time of building when it was made or used.
     pub(crate) built: u64,
 }
@@ -180,6 +196,19 @@ impl LayoutBox {
         self.has_items_in(Inside::Flex)
     }
 
+    /// The same for a table.
+    pub(crate) fn is_table(&self) -> bool {
+        self.has_items_in(Inside::Table)
+    }
+
+    /// Which part of a table it is.
+    pub(crate) fn part(&self) -> Option<TablePart> {
+        match self.style.boxes.display {
+            Display::Table(part) if !matches!(self.content, Content::Replaced(_)) => Some(part),
+            _ => None,
+        }
+    }
+
     /// The same for a grid.
     pub(crate) fn is_grid(&self) -> bool {
         self.has_items_in(Inside::Grid)
@@ -260,7 +289,7 @@ impl LayoutBox {
             Display::Box {
                 inside: Inside::Flow,
                 ..
-            } | Display::Table(_)
+            }
         );
         matches!(self.content, Content::Replaced(_))
             || self.is_page

@@ -13,6 +13,8 @@ pub struct Length(i32);
 impl Length {
     /// No length.
     pub const ZERO: Self = Self(0);
+    /// The smallest one there is.
+    pub const STEP: Self = Self(1);
     /// The greatest length.
     pub const MAX: Self = Self(i32::MAX);
 

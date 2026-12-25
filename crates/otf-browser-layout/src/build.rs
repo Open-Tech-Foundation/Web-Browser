@@ -3,7 +3,8 @@ use std::sync::{Arc, LazyLock};
 
 use otf_browser_dom::{NodeData, NodeId};
 use otf_browser_style::values::{
-    AutoLength, Display, Inside, LengthPercentage, Outside, Position, TextDirection, TextIndent,
+    AutoLength, Display, Inside, LengthPercentage, Outside, Position, TablePart, TextDirection,
+    TextIndent,
 };
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
@@ -53,9 +54,82 @@ fn anonymous_lines(style: &Computed, is_first: bool) -> Computed {
     own
 }
 
+/// What a box is for the structure of tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Table,
+    Caption,
+    ColumnGroup,
+    Column,
+    RowGroup,
+    Row,
+    Cell,
+    /// Nothing of that, as a child. As a parent, one that holds text and blocks, such as a
+    /// cell.
+    Flow,
+}
+
+impl Kind {
+    /// What it is in the box around it.
+    fn of(display: Display) -> Self {
+        match display {
+            Display::Table(part) => match part {
+                TablePart::RowGroup | TablePart::HeaderGroup | TablePart::FooterGroup => {
+                    Self::RowGroup
+                }
+                TablePart::Row => Self::Row,
+                TablePart::ColumnGroup => Self::ColumnGroup,
+                TablePart::Column => Self::Column,
+                TablePart::Cell => Self::Cell,
+                TablePart::Caption => Self::Caption,
+            },
+            _ => Self::Flow,
+        }
+    }
+
+    /// What it is for what is in it.
+    fn around(display: Display) -> Self {
+        match display {
+            Display::Box {
+                inside: Inside::Table,
+                ..
+            } => Self::Table,
+            _ => match Self::of(display) {
+                Self::Cell | Self::Caption => Self::Flow,
+                kind => kind,
+            },
+        }
+    }
+
+    /// Whether what is in it is a part of the table, and no text.
+    fn is_structure(self) -> bool {
+        self != Self::Flow
+    }
+
+    /// Whether it can be right around the other.
+    fn takes(self, child: Self) -> bool {
+        match self {
+            Self::Table => !matches!(child, Self::Table | Self::Cell | Self::Flow),
+            Self::RowGroup => child == Self::Row,
+            Self::Row => child == Self::Cell,
+            Self::ColumnGroup => child == Self::Column,
+            Self::Flow => child == Self::Flow,
+            Self::Column | Self::Cell | Self::Caption => false,
+        }
+    }
+}
+
 /// A box whose contents are being collected.
 struct Open {
     id: BoxId,
+    /// What it is for what is in it.
+    kind: Kind,
+    /// Whether it was only needed to make a table complete. It ends as soon as something
+    /// comes that is not for it.
+    is_missing: bool,
+    /// White space after what is in it, which counts only if no more parts of the table
+    /// follow.
+    space: String,
     blocks: Vec<BoxId>,
     /// How many of them were looked at, and whether one of those follows the others and
     /// does not float.
@@ -70,9 +144,12 @@ struct Open {
 }
 
 impl Open {
-    fn new(id: BoxId) -> Self {
+    fn new(id: BoxId, kind: Kind, is_missing: bool) -> Self {
         Self {
             id,
+            kind,
+            is_missing,
+            space: String::new(),
             blocks: Vec::new(),
             looked_at: 0,
             has_block: false,
@@ -87,11 +164,11 @@ impl Open {
 /// What a node was, for when all in it is done.
 enum Entered {
     /// It has a box of its own with blocks or lines.
-    Container,
+    Container(BoxId),
     /// It has an inline box.
     Inline(BoxId),
-    /// It has no box.
-    Contents,
+    /// It has no box, but this one for its style.
+    Contents(BoxId),
 }
 
 struct Builder<'a, 's> {
@@ -117,6 +194,8 @@ impl BoxTree {
             inside: None,
             scrolls_window: false,
             is_item: false,
+            is_in_cell: false,
+            spans: (1, 1),
             built: 0,
         };
         let mut tree = Self {
@@ -147,16 +226,17 @@ impl BoxTree {
         let (id, container) = found;
         let old = std::mem::replace(&mut container.content, Content::Blocks(Vec::new()));
         let inlines = std::mem::take(&mut container.inlines);
+        let kind = Kind::around(container.style.boxes.display);
         let mut builder = Builder {
             source,
             tree: self,
             changed,
             now,
-            open: vec![Open::new(id)],
+            open: vec![Open::new(id, kind, false)],
             outdated,
         };
         builder.walk(node.unwrap_or(source.document.root()))?;
-        builder.finish()?;
+        builder.finish_to(id)?;
         self.free_unused(id, &old, inlines, now);
         Ok(())
     }
@@ -225,8 +305,9 @@ impl BoxTree {
                 }
                 Change::Contents(node) => {
                     let is_replaced = self.of(node).and_then(|id| self.get(id));
-                    let is_replaced =
-                        is_replaced.is_some_and(|b| matches!(b.content, Content::Replaced(_)));
+                    let is_replaced = is_replaced.is_some_and(|b| {
+                        matches!(b.content, Content::Replaced(_)) || b.spans != (1, 1)
+                    });
                     if is_replaced || (source.special)(node).is_some() {
                         changed.insert(node);
                         let parent = document.parent(node).unwrap_or(document.root());
@@ -283,6 +364,14 @@ impl BoxTree {
         if impact == Impact::Boxes || (is_inline && impact == Impact::Layout) {
             return Impact::Boxes;
         }
+        // Missing parts of tables have their style from the element that they are in.
+        let around = if is_inline { old.parent } else { Some(id) };
+        if impact != Impact::None && around.is_some_and(|id| self.has_missing_parts(id)) {
+            return Impact::Boxes;
+        }
+        let Some(old) = self.get_mut(id) else {
+            return Impact::Boxes;
+        };
         old.style = new.computed.clone();
         if let Content::Blocks(blocks) = &old.content {
             // The blocks that it needed for its lines get theirs from it.
@@ -304,6 +393,18 @@ impl BoxTree {
             outdated.push(id);
         }
         impact
+    }
+
+    /// Whether parts of tables were missing in a box, also around or in its lines.
+    fn has_missing_parts(&self, id: BoxId) -> bool {
+        let inside = |id: BoxId| {
+            let boxes = self.get(id).map(|b| b.content.boxes()).unwrap_or_default();
+            boxes.into_iter().filter_map(|id| Some((id, self.get(id)?)))
+        };
+        inside(id).any(|(id, child)| {
+            is_missing_part(child)
+                || child.node.is_none() && inside(id).any(|(_, child)| is_missing_part(child))
+        })
     }
 
     /// The node whose box holds what is in this one: its own, or one around it.
@@ -376,11 +477,25 @@ impl Builder<'_, '_> {
                 };
             } else if let Some((node, entered)) = path.pop() {
                 match entered {
-                    Entered::Container => self.finish()?,
-                    Entered::Inline(id) => self.close_inline(id),
-                    Entered::Contents => {
-                        if let Some(open) = self.open.last_mut() {
-                            open.owners.pop();
+                    Entered::Container(id) => self.finish_to(id)?,
+                    Entered::Inline(id) => {
+                        while self.open.last().is_some_and(|open| {
+                            open.is_missing && open.owners.iter().all(|(owner, _)| *owner != id)
+                        }) {
+                            self.end_missing()?;
+                        }
+                        self.close_inline(id);
+                    }
+                    Entered::Contents(id) => {
+                        for open in self.open.iter_mut().rev() {
+                            let at = open.owners.iter().rposition(|(owner, _)| *owner == id);
+                            if let Some(at) = at {
+                                open.owners.truncate(at);
+                                break;
+                            }
+                            if !open.is_missing {
+                                break;
+                            }
                         }
                     }
                 }
@@ -395,6 +510,18 @@ impl Builder<'_, '_> {
     fn enter(&mut self, node: NodeId) -> Result<Option<Entered>, LimitReached> {
         match self.source.document.data(node) {
             Some(NodeData::Text(text)) => {
+                let is_blank = text.chars().all(|c| c.is_ascii_whitespace());
+                let open = self.open.last_mut();
+                if let Some(open) = open.filter(|open| open.kind.is_structure()) {
+                    if is_blank {
+                        // Between the parts of a table it does not count.
+                        open.space.push_str(text);
+                        return Ok(None);
+                    }
+                    if !self.make_room(Kind::Flow)? {
+                        return Ok(None);
+                    }
+                }
                 self.add_text(text);
                 return Ok(None);
             }
@@ -416,12 +543,27 @@ impl Builder<'_, '_> {
                     open.owners.push((id, false));
                     open.inlines.push(id);
                 }
-                return Ok(Some(Entered::Contents));
+                return Ok(Some(Entered::Contents(id)));
             }
             Display::Box {
                 outside, inside, ..
             } => outside == Outside::Inline && inside == Inside::Flow,
-            Display::Table(_) => false,
+            Display::Table(_) => matches!(special, Some(Special::Replaced(_))),
+        };
+        // An image is never a part of a table.
+        let kind = match special {
+            Some(Special::Replaced(_) | Special::LineBreak) => Kind::Flow,
+            _ => Kind::of(style.boxes.display),
+        };
+        if !self.make_room(kind)? {
+            return Ok(None);
+        }
+        let spans = match special {
+            Some(Special::Cell { columns, rows }) if kind == Kind::Cell => (columns, rows),
+            Some(Special::Columns(columns)) if matches!(kind, Kind::Column | Kind::ColumnGroup) => {
+                (columns, 1)
+            }
+            _ => (1, 1),
         };
         match special {
             Some(Special::LineBreak) => {
@@ -441,7 +583,7 @@ impl Builder<'_, '_> {
                 self.place(id, style)?;
                 Ok(None)
             }
-            None if is_inline => {
+            _ if is_inline => {
                 let content = Content::Inline;
                 let id = self.create(style.clone(), Some(node), content)?;
                 if let Some(open) = self.open.last_mut() {
@@ -451,17 +593,102 @@ impl Builder<'_, '_> {
                 }
                 Ok(Some(Entered::Inline(id)))
             }
-            None => {
+            _ => {
                 if let Some(id) = self.reuse(node) {
                     self.place(id, style)?;
                     return Ok(None);
                 }
                 let id = self.create(style.clone(), Some(node), Content::Blocks(Vec::new()))?;
+                if let Some(new) = self.tree.get_mut(id) {
+                    new.spans = spans;
+                }
                 self.place(id, style)?;
-                self.open.push(Open::new(id));
-                Ok(Some(Entered::Container))
+                let kind = Kind::around(style.boxes.display);
+                self.open.push(Open::new(id, kind, false));
+                Ok(Some(Entered::Container(id)))
             }
         }
+    }
+
+    /// CSS Tables 3 §2.2.1: makes the innermost open box one that can take such a child. It
+    /// ends parts that were missing before, or adds others. If the child cannot be there at
+    /// all, it is left out.
+    fn make_room(&mut self, child: Kind) -> Result<bool, LimitReached> {
+        // One that is open already, if only missing parts are inside it.
+        let mut depth = 0_usize;
+        for open in self.open.iter().rev() {
+            if open.kind.takes(child) {
+                for _ in 0..depth {
+                    self.end_missing()?;
+                }
+                return Ok(true);
+            }
+            // An inline box in it goes on.
+            if !open.is_missing || open.owners.iter().any(|(_, is_box)| *is_box) {
+                break;
+            }
+            depth = depth.saturating_add(1);
+        }
+        while let Some(open) = self.open.last() {
+            if open.kind.takes(child) {
+                return Ok(true);
+            }
+            let part = match open.kind {
+                Kind::Column | Kind::ColumnGroup => return Ok(false),
+                Kind::Table | Kind::RowGroup => Display::Table(TablePart::Row),
+                Kind::Row => Display::Table(TablePart::Cell),
+                Kind::Flow | Kind::Cell | Kind::Caption => {
+                    let is_inline = open.owners.iter().any(|(_, is_box)| *is_box);
+                    Display::Box {
+                        outside: if is_inline {
+                            Outside::Inline
+                        } else {
+                            Outside::Block
+                        },
+                        inside: Inside::Table,
+                        is_list_item: false,
+                    }
+                }
+            };
+            let owner = open.owners.last().map_or(open.id, |(id, _)| *id);
+            let style = self.tree.get(owner).map(|b| missing(&b.style, part));
+            let style = style.unwrap_or_default();
+            let id = self.create(style.clone(), None, Content::Blocks(Vec::new()))?;
+            self.place(id, &style)?;
+            self.open.push(Open::new(id, Kind::around(part), true));
+        }
+        Ok(true)
+    }
+
+    /// Ends the innermost open box, which was missing. White space at its end is that of
+    /// the box around it.
+    fn end_missing(&mut self) -> Result<(), LimitReached> {
+        let space = self
+            .open
+            .last_mut()
+            .map(|open| std::mem::take(&mut open.space));
+        self.finish()?;
+        let Some(space) = space.filter(|space| !space.is_empty()) else {
+            return Ok(());
+        };
+        if let Some(open) = self.open.last_mut().filter(|open| open.kind.is_structure()) {
+            open.space.push_str(&space);
+        } else {
+            self.add_text(&space);
+        }
+        Ok(())
+    }
+
+    /// Ends the open boxes up to this one.
+    fn finish_to(&mut self, id: BoxId) -> Result<(), LimitReached> {
+        while self
+            .open
+            .last()
+            .is_some_and(|open| open.is_missing && open.id != id)
+        {
+            self.end_missing()?;
+        }
+        self.finish()
     }
 
     /// The box that an element has already, if it can stay as it is.
@@ -471,21 +698,27 @@ impl Builder<'_, '_> {
         }
         let id = self.tree.of(node)?;
         let parent = self.open.last().map(|open| open.id);
+        let is_in_cell = self.is_in_cell();
         let found = self.tree.get_mut(id)?;
-        if matches!(found.content, Content::Inline) {
+        // How wide tables in a cell are is another question than outside of one.
+        if matches!(found.content, Content::Inline) || found.is_in_cell != is_in_cell {
             return None;
         }
         found.built = self.now;
         found.parent = parent;
         let (inside, is_item) = (self.inside(), self.has_items());
         let found = self.tree.get_mut(id)?;
-        found.inside = inside;
-        if found.is_item != is_item {
-            found.is_item = is_item;
-            // Its answers were for another kind of box.
+        if (found.is_item, found.inside) != (is_item, inside) {
+            // Its answers were for another kind of box, or for another place.
+            (found.is_item, found.inside) = (is_item, inside);
             self.outdated.boxes.push(id);
         }
         Some(id)
+    }
+
+    fn is_in_cell(&self) -> bool {
+        let parent = self.open.last().and_then(|open| self.tree.get(open.id));
+        parent.is_some_and(|b| b.is_in_cell || b.part() == Some(TablePart::Cell))
     }
 
     /// Whether what is in the innermost open box are items.
@@ -526,6 +759,8 @@ impl Builder<'_, '_> {
             inside: node.and_then(|_| self.inside()),
             scrolls_window: node.is_some() && node == self.source.scrolls_window,
             is_item: self.has_items(),
+            is_in_cell: self.is_in_cell(),
+            spans: (1, 1),
             built: self.now,
         };
         let id = if let Some(id) = self.tree.free.pop() {
@@ -558,9 +793,18 @@ impl Builder<'_, '_> {
             Display::Box {
                 outside: Outside::Block,
                 ..
-            } | Display::Table(_)
+            }
         );
-        if self.has_items() {
+        let is_structure = self
+            .open
+            .last()
+            .is_some_and(|open| open.kind.is_structure());
+        if is_structure {
+            if let Some(open) = self.open.last_mut() {
+                open.space.clear();
+                open.blocks.push(id);
+            }
+        } else if self.has_items() {
             // Text before and after it is not in the same item.
             self.end_lines()?;
             if let Some(open) = self.open.last_mut() {
@@ -696,7 +940,11 @@ impl Builder<'_, '_> {
             .open
             .last()
             .is_some_and(|open| !open.blocks.is_empty() || !self.has_lines(&open.lines));
-        let has_blocks = has_blocks || self.has_items();
+        let is_structure = self
+            .open
+            .last()
+            .is_some_and(|open| open.kind.is_structure());
+        let has_blocks = has_blocks || is_structure || self.has_items();
         if has_blocks {
             self.end_lines()?;
         }
@@ -713,6 +961,23 @@ impl Builder<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// Whether it is a part of a table, or all of one, that no element is for.
+fn is_missing_part(found: &LayoutBox) -> bool {
+    let display = found.style.boxes.display;
+    found.node.is_none()
+        && (Kind::around(display).is_structure() || Kind::of(display) != Kind::Flow)
+}
+
+/// The style of a part of a table that was missing, in a box with this one.
+fn missing(style: &Computed, display: Display) -> Computed {
+    let mut style = style.anonymous();
+    style.boxes = Arc::new(BoxStyle {
+        display,
+        ..BoxStyle::default()
+    });
+    style
 }
 
 /// Whether there is only white space, which makes no item.

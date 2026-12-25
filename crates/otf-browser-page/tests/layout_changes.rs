@@ -69,6 +69,20 @@ const STYLES: &[&str] = &[
     "grid-area:2 / 2",
     "grid-column:span 2;justify-self:end",
     "position:absolute;inset:0;grid-area:1 / 1 / 2 / 2",
+    "display:table",
+    "display:table;border-spacing:5px;height:90px",
+    "display:inline-table;border-collapse:collapse",
+    "display:table;table-layout:fixed;width:50%",
+    "display:table-row-group",
+    "display:table-header-group;position:relative",
+    "display:table-row",
+    "display:table-row;height:40px",
+    "display:table-cell",
+    "display:table-cell;width:30%;vertical-align:middle",
+    "display:table-cell;height:50%;border:4px solid",
+    "display:table-column;width:40px",
+    "display:table-caption;caption-side:bottom",
+    "visibility:collapse",
     "flex:1",
     "flex:1 0 30px",
     "order:-1",
@@ -97,7 +111,9 @@ const STYLES: &[&str] = &[
     "line-height:40px",
     "text-align:center",
 ];
-const NAMES: &[&str] = &["div", "div", "div", "span", "b", "p", "img", "br"];
+const NAMES: &[&str] = &[
+    "div", "div", "div", "span", "b", "p", "img", "br", "table", "tr", "td", "td",
+];
 
 /// All nodes in the body, itself included.
 fn nodes(document: &Document) -> Vec<NodeId> {

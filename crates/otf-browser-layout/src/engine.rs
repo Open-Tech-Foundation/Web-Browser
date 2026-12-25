@@ -15,7 +15,8 @@ use crate::floats::{FloatBox, Floats};
 use crate::positioned::Waiting;
 use crate::text::TextMeasure;
 use crate::{
-    BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, flex, grid, replaced, sizes,
+    BoxId, Change, Fragment, Length, LimitReached, Sides, Size, Source, block, flex, grid,
+    replaced, sizes, table,
 };
 
 /// How many questions may wait for each other.
@@ -45,6 +46,8 @@ pub(crate) struct Room {
     pub ignores_height: bool,
     /// Whether an automatic width is that of what is in it, as far as there is room.
     pub fits: bool,
+    /// What only counts for a cell of a table.
+    pub cell: Option<CellRoom>,
     /// Whether text around it runs from right to left, so that it begins on the right.
     pub is_rtl: bool,
     /// The margins above it that can still collapse with some in it, its own included.
@@ -59,6 +62,15 @@ pub(crate) struct Room {
     pub floats: Floats,
 }
 
+/// What a table tells one of its cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CellRoom {
+    /// Its borders, which it can share with others.
+    pub border: Sides,
+    /// How far what is in it is moved down.
+    pub shift: Length,
+}
+
 impl Room {
     /// Whether the answer to the one is also that to the other.
     fn is_same(&self, other: &Self, looked_from: Option<Length>) -> bool {
@@ -67,7 +79,7 @@ impl Room {
                 (room.width, room.around_width),
                 (room.around_height, room.fill_height),
                 (room.decided_width, room.decided_height, room.fits),
-                (room.is_open, room.ignores_height),
+                (room.is_open, room.ignores_height, room.cell),
                 (room.is_rtl, room.margins, room.place, room.adjoins),
             )
         };
@@ -475,6 +487,8 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
         replaced::lay_out(&cx, id, room.clone()).await
     } else if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
         flex::lay_out(&cx, id, room.clone()).await
+    } else if cx.boxes.get(id).is_some_and(LayoutBox::is_table) {
+        table::lay_out(&cx, id, room.clone()).await
     } else if cx.boxes.get(id).is_some_and(LayoutBox::is_grid) {
         grid::lay_out(&cx, id, room.clone()).await
     } else {
@@ -494,6 +508,8 @@ async fn work_out_widths(cx: Cx<'_>, id: BoxId, known: Known) {
     let height = known.0;
     let widths = if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
         flex::widths_inside(&cx, id, height).await
+    } else if cx.boxes.get(id).is_some_and(LayoutBox::is_table) {
+        table::widths_inside(&cx, id).await
     } else if cx.boxes.get(id).is_some_and(LayoutBox::is_grid) {
         grid::widths_inside(&cx, id, known).await
     } else {

@@ -16,6 +16,8 @@ pub struct Fragment {
     pub border: Sides,
     /// Its padding.
     pub padding: Sides,
+    /// The height of the captions of a table above its borders, and of those below.
+    pub captions: (Length, Length),
     /// How far what is in it sticks out of its padding on each side, whether that is seen
     /// or not. In a box that scrolls, padding at the end counts too.
     pub reach: Sides,
@@ -23,6 +25,8 @@ pub struct Fragment {
     pub(crate) hangs: (Length, Length),
     /// The baselines of its first and its last line, from its top.
     pub baselines: Option<(Length, Length)>,
+    /// Whether these are only of tables, by which a block in a line is not aligned.
+    pub has_only_tables: bool,
     /// The text, if it is a part of a line, with places from its own corner.
     pub text: Option<Run>,
     /// What is in it, in the order of the document. In a line, inline boxes come before
@@ -39,9 +43,11 @@ impl Fragment {
             size,
             border: Sides::default(),
             padding: Sides::default(),
+            captions: <_>::default(),
             reach: Sides::default(),
             hangs: <_>::default(),
             baselines: None,
+            has_only_tables: false,
             text: None,
             children: Vec::new(),
         }

@@ -100,5 +100,34 @@ pub fn scrolls_window<'s>(
 /// What an element is for the layout, if it is not laid out as its style alone says.
 #[must_use]
 pub fn special(document: &Document, node: NodeId) -> Option<Special> {
-    (document.element(node)?.is_html("br")).then_some(Special::LineBreak)
+    let element = document.element(node)?;
+    let number = |name: &str| element.attribute(name).and_then(whole_number);
+    if element.is_html("br") {
+        Some(Special::LineBreak)
+    } else if element.is_html("td") || element.is_html("th") {
+        // None at all is one column, but all the rows that follow.
+        let columns = number("colspan").filter(|columns| *columns > 0);
+        let columns = columns.map_or(1, |columns| columns.min(1000));
+        let rows = number("rowspan").map_or(1, |rows| rows.min(65534));
+        ((columns, rows) != (1, 1)).then_some(Special::Cell { columns, rows })
+    } else if element.is_html("col") || element.is_html("colgroup") {
+        let columns = number("span").filter(|columns| *columns > 0);
+        let columns = columns.map_or(1, |columns| columns.min(1000));
+        (columns != 1).then_some(Special::Columns(columns))
+    } else {
+        None
+    }
+}
+
+/// HTML §2.3.4.2: a number at the beginning of an attribute.
+fn whole_number(value: &str) -> Option<u32> {
+    let value = value.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let value = value.strip_prefix('+').unwrap_or(value);
+    let end = value.find(|c: char| !c.is_ascii_digit());
+    let digits = value.get(..end.unwrap_or(value.len()))?;
+    if digits.is_empty() {
+        return None;
+    }
+    // What is too large is as good as the largest one.
+    Some(digits.parse().unwrap_or(u32::MAX))
 }

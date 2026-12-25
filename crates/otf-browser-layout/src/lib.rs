@@ -9,7 +9,7 @@
 //! again. The design is in `docs/ARCHITECTURE.md` §8.
 //!
 //! So far there are blocks, lines of text, images, and boxes that float or have a
-//! `position`, and flexboxes. Grids and tables are laid out as blocks.
+//! `position`, flexboxes, grids and tables.
 //! Shaping and measuring text is left to a [`TextMeasure`](text::TextMeasure).
 //!
 //! It knows no names of elements and no colours, and does no I/O.
@@ -31,6 +31,8 @@ mod lines;
 mod positioned;
 mod replaced;
 mod sizes;
+mod table;
+mod table_columns;
 pub mod text;
 mod white_space;
 

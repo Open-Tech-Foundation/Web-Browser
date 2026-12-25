@@ -354,6 +354,7 @@ builds each part.
 | Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
 | Boxes: 2,000,000. Boxes inside each other: 16,384. Text of one paragraph: 16 MiB | M6 |
 | Lines of a grid: 10,000 each way. An item beyond that is moved to the last | M6 |
+| Columns of a table: 10,000. Cells beyond that are in the last | M6 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

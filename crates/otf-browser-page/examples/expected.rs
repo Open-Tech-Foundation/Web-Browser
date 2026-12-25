@@ -187,10 +187,6 @@ impl Laid {
         if mode.is_some_and(|mode| mode.values().text().trim() != "horizontal-tb") {
             used.insert("vertical writing");
         }
-        let display = style.computed.show(Property::Display);
-        if display.contains("table") {
-            used.insert("tables");
-        }
         match &*element.name {
             "button" | "input" | "select" | "textarea" | "fieldset" | "meter" | "progress" => {
                 used.insert("forms");

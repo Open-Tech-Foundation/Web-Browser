@@ -22,7 +22,10 @@ css/css-sizing/svg-intrinsic-size-010.html 1-10
 css/css-sizing/svg-intrinsic-size-011.html 1-4
 
 [Not built: `::before` and `::after`]
+css/css-align/abspos/table-align-self-stretch.html 1-2
+css/css-align/abspos/table-justify-self-stretch.html 1-2
 css/css-grid/layout-algorithm/grid-minimum-contribution-baseline-shim.html 1-6
+css/css-tables/tentative/caption.html 7
 css/css-text/white-space/white-space-intrinsic-size-021.html 16,24,40,48,56,64,70,72,78,80,82,84,88,94,96,112,120,136,144,152,160,176-184
 
 [Not built: `::first-letter` and `::first-line`]
@@ -48,7 +51,7 @@ css/css-align/abspos/justify-self-static-position-htb-rtl-htb.html 1-14
 css/css-align/abspos/stretch-intrinsic-size-htb-htb.html 1-3
 
 [Not built: `baseline-source`]
-css/css-inline/baseline-source/baseline-source-first-001.html 1,3,5,7,9-10,15,17,19,21
+css/css-inline/baseline-source/baseline-source-first-001.html 1,3,5,7,9-10,15,17,21
 css/css-inline/baseline-source/baseline-source-first-textarea-001.tentative.html 1,3,5,7,9,11
 css/css-inline/baseline-source/baseline-source-last-001.html 3,7,9-11,13,15,17,19,21
 css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html 1,3,5,7,9,11
@@ -123,18 +126,10 @@ css/css-flexbox/percentage-size-quirks-002.html 2
 css/css-grid/alignment/grid-column-axis-alignment-sticky-positioned-items-002.html 1-2
 css/css-grid/alignment/grid-row-axis-alignment-sticky-positioned-items-002.html 1-2
 
-[Not built: tables]
-css/css-align/abspos/table-align-self-stretch.html 1-2
-css/css-align/abspos/table-justify-self-stretch.html 1-2
-css/css-flexbox/alignment/flex-align-baseline-table-001.html 1,3,5,7
-css/css-flexbox/table-as-item-cross-size.html 1
-css/css-flexbox/table-with-percent-intrinsic-width.html 1-2
-css/css-grid/alignment/grid-align-baseline-table-001.html 1,3,5,7
-css/css-position/position-absolute-with-negative-sized-imcb.html 13,18
-css/css-sizing/aspect-ratio/table-element-002.html 3
-css/css-sizing/stretch/stretch-table-001.html 1-7
-
 [Not built: vertical writing]
+css/css-tables/absolute-tables-003.html 3-4
+css/css-tables/absolute-tables-005.html 3-4
+css/css-tables/tentative/caption.html 13
 css/css-align/abspos/align-self-default-overflow-vrl-ltr-htb.html 1-14
 css/css-align/abspos/align-self-default-overflow-vrl-ltr-vrl.html 1-14
 css/css-align/abspos/align-self-default-overflow-vrl-rtl-htb.html 1-14
@@ -326,6 +321,7 @@ css/css-grid/alignment/grid-gutters-and-alignment.html 2,12-15
 css/css-grid/alignment/grid-item-alignment-with-orthogonal-flows-vertical-lr.html 1-4
 css/css-grid/alignment/grid-item-alignment-with-orthogonal-flows-vertical-rl.html 1-4
 css/css-grid/alignment/grid-item-alignment-with-orthogonal-flows.html 1-4,7
+css/css-grid/alignment/grid-item-aspect-ratio-justify-self-002.html 10
 css/css-grid/alignment/grid-item-auto-margins-alignment-vertical-lr.html 1-8
 css/css-grid/alignment/grid-item-auto-margins-alignment-vertical-rl.html 1-8
 css/css-grid/alignment/grid-item-auto-margins-and-stretch-001.html 2-3,5-6
@@ -480,6 +476,29 @@ css/css-sizing/contain-intrinsic-size/contain-intrinsic-size-028.html 5-8,13-16,
 css/css-sizing/contain-intrinsic-size/contain-intrinsic-size-logical-003.html 6-8,13-16,22-24,29-32,38-40,46-48
 css/css-sizing/stretch/content-contribution-001.html 5
 
+[Not built: attributes that style tables]
+css/css-tables/colspan-001.html 1-5
+css/css-tables/colspan-002.html 1-5
+css/css-tables/colspan-003.html 1-5
+css/css-tables/fractional-percent-width.html 2-3
+css/css-tables/percent-width-ignored-001.tentative.html 1
+css/css-tables/percent-width-ignored-002.tentative.html 1
+css/css-tables/percent-width-ignored-003.tentative.html 1
+css/css-tables/tentative/colgroup-col.html 1-2
+css/css-tables/tentative/table-rows-with-zero-columns.html 1-12
+css/css-tables/width-distribution/colspan-fixed-column-min-content.html 3
+
+[Not built: `zoom`]
+css/css-tables/col-width-zoomed-cell-001.html 2,6,10
+css/css-tables/colspan-fixed-col-zoom-001.html 2,3,5,6
+css/css-tables/fixed-col-cell-width-zoom-001.html 1,2,4
+
+[Not built: `-webkit-fill-available`]
+css/css-tables/tentative/table-width-redistribution.html 6
+
+[Bug: a scrolling box with a height in percent makes its cell higher]
+css/css-tables/percent-height-overflow-auto-in-restricted-block-size-cell.html 1
+
 [Test: it wants the ideal width of a flexbox, not the one that suits the web]
 css/css-flexbox/intrinsic-size/row-005.html 6-7
 
@@ -488,3 +507,17 @@ css/css-grid/layout-algorithm/grid-minmax-spanning-items-columns-001.html 13-14
 
 [Test: the table of CSS 2 for images with limits says otherwise]
 css/css-sizing/aspect-ratio/box-sizing-squashed.html 3
+
+[Test: columns with an element of their own are not merged]
+css/css-tables/column-track-merging.html 2,3,6-8,13
+
+[Test: the width of a column counts for its least width, and that of its group too]
+css/css-tables/tentative/colgroup-col.html 3-4
+css/css-tables/tentative/column-widths.html 18,24
+
+[Test: the standard leaves open how cells with padding share the width]
+css/css-tables/tentative/table-width-redistribution-fixed-padding.html 12
+
+[Test: its numbers are for lines of another font]
+css/css-tables/tentative/rowspan-height-redistribution.html 6
+css/css-tables/tentative/tbody-height-redistribution.html 7-9

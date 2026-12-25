@@ -426,3 +426,32 @@ fn floating_ones_count_with_their_margins_only_among_blocks() {
         assert_eq!(bottom("<div>", style), in_a_block, "{style}");
     }
 }
+
+#[test]
+fn text_moves_once_with_the_box_it_is_in() {
+    let text_at = |html: &str| {
+        let laid = Laid::new(&format!("<body style='margin:0'>{html}"));
+        let mut rest = vec![(0.0, std::sync::Arc::clone(&laid.fragment))];
+        let mut found = Vec::new();
+        while let Some((x, fragment)) = rest.pop() {
+            if fragment.text.is_some() {
+                found.push(x);
+            }
+            let children = fragment.children.iter();
+            rest.extend(children.map(|c| (x + c.at.x.to_px(), std::sync::Arc::clone(&c.fragment))));
+        }
+        found
+    };
+    let moved = "position:relative;left:50px";
+    for html in [
+        format!("<div style='{moved}'>a</div>"),
+        format!("<div style='{moved}'>a<p></p></div>"),
+        format!("<div style='{moved};display:grid'>a</div>"),
+        format!("<b style='{moved}'>a</b>"),
+        format!("<b style='{moved}'><div>a</div></b>"),
+        format!("<b style='{moved}'><div style='display:flex'>a</div></b>"),
+        format!("<div style='{moved};display:table-cell'>a</div>"),
+    ] {
+        assert_eq!(text_at(&html), [50.0], "{html}");
+    }
+}

@@ -166,7 +166,7 @@ The dedicated engine, in this order. Its design is in
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox
 - [x] Grid
-- [ ] Tables
+- [x] Tables
 - [ ] Pages made to be deep, wide or slow
 
 *Done when:* the chosen Web Platform Tests for each part pass; random changes give

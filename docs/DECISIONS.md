@@ -301,6 +301,29 @@ grow alone in one test, and what we do in another.
 *Cost:* some grids are wider or narrower than in Chrome. `tsr chrome:check` shows them
 among its differences.
 
+## D41: Tables follow the standard, and Chrome where it is open
+
+2026-12-25. [CSS Tables](https://drafts.csswg.org/css-tables-3/) is unfinished and
+says so in many places. Where its text is clear, we follow it:
+
+- Columns are merged only if no cell begins in them and no `<col>` declares them.
+- The `width` of a `<col>` counts for the least width of a column, and so does that of
+  its group. The larger one wins.
+
+Where it is open, or its own tests say otherwise, we do what browsers do:
+
+- Cells over several columns share their width among them, and rows share extra height,
+  as in Chrome.
+- A table gets wide enough for the percentages of its columns, but not in a cell of
+  another table, in a flexbox or in a grid.
+- `max-width` limits a cell, also below what its content needs. Many pages shorten text
+  in cells that way.
+
+*Rejected:* only Chrome's rules, which no document describes; and only the text of the
+standard, which would break pages.
+*Cost:* some tables are wider or narrower than in Chrome. `tsr chrome:check` shows them
+among its differences.
+
 ---
 
 ## Open questions

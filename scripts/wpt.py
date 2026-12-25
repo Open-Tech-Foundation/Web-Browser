@@ -37,7 +37,7 @@ FOLDERS = [
     "css/css-overflow",
     "css/css-position",
     "css/css-sizing",
-    "css/css-tables/parsing",
+    "css/css-tables",
     "css/css-text/line-breaking",
     "css/css-text/overflow-wrap",
     "css/css-text/parsing",

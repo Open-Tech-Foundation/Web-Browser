@@ -27,7 +27,13 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
             ..Answer::new(fragment, None)
         };
     };
-    let edges = Edges::new(source, room.around_width);
+    let mut edges = Edges::new(source, room.around_width);
+    let mut shift = Length::ZERO;
+    if let Some(cell) = room.cell {
+        // CSS Tables 3 §3.10.2: it is moved by padding, which does not count otherwise.
+        (edges.border, shift) = (cell.border, cell.shift);
+        edges.padding.top += shift;
+    }
     let width = sizes::width(cx, id, source, &room, &edges).await;
     let height = Height::new(&source.style.boxes, &room, &edges, width);
     let is_independent = source.is_independent();
@@ -40,7 +46,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
             _ if room.is_open => None,
             _ => height
                 .definite
-                .map(|height| (height - edges.down()).or_zero()),
+                .map(|height| (height - edges.down() + shift).or_zero()),
         },
         keeps_margins: (
             is_independent || edges.top() > Length::ZERO,
@@ -75,6 +81,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         added: Vec::new(),
         looked_from: None,
         baselines: None,
+        has_only_tables: false,
         follows: Sides {
             top: edges.top(),
             right: edges.left(),
@@ -137,6 +144,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     fragment.border = edges.border;
     fragment.padding = edges.padding;
     fragment.baselines = seen(source, flow.baselines, size.height);
+    fragment.has_only_tables = flow.has_only_tables;
     fragment.children = flow.children;
     let waiting = positioned::complete(
         cx,
@@ -265,6 +273,7 @@ pub(crate) struct Flow {
     looked_from: Option<Length>,
     /// Of the first and the last line in it, from the top of the box.
     pub baselines: Option<(Length, Length)>,
+    pub has_only_tables: bool,
     /// The edges of the lines, from the corner of the box.
     pub follows: Sides,
     /// The boxes in it that have to be laid out by this one or one further out.
@@ -521,15 +530,25 @@ impl Flow {
         answer: Answer,
     ) {
         let mut baselines = answer.fragment.baselines;
-        if !child.is_flexbox() && !child.is_grid() && sizes::scrolls(child.style.boxes.overflow_y) {
+        if !child.is_flexbox()
+            && !child.is_grid()
+            && !child.is_table()
+            && sizes::scrolls(child.style.boxes.overflow_y)
+        {
             // CSS Box Alignment 3 §9.1: the last one of a block that can be scrolled is
             // always where its margin ends.
             let end = answer.fragment.size.height + margin.bottom;
             baselines = Some((baselines.map_or(end, |(first, _)| first), end));
         }
+        let is_first = self.baselines.is_none();
         if let Some((first, last)) = baselines {
-            let first = self.baselines.map_or(y + first, |(first, _)| first);
-            self.baselines = Some((first, y + last));
+            let is_table = child.is_table() || answer.fragment.has_only_tables;
+            self.baselines = Some(match self.baselines {
+                Some((first, before)) if is_table && !self.has_only_tables => (first, before),
+                Some((first, _)) => (first, y + last),
+                None => (y + first, y + last),
+            });
+            self.has_only_tables = is_table && (is_first || self.has_only_tables);
         }
         self.put_apart(cx, child, inner, (x, y), margin, answer);
     }

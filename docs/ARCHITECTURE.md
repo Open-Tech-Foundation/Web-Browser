@@ -387,6 +387,11 @@ useful size is wanted, and the floats and margins that reach in.
   area. An absolutely positioned box can refer to its lines, also from deeper inside. If
   it has no insets, it is aligned in the area these make, as the Web Platform Tests
   want; the standard names the content of the grid.
+- A table first gets the parts that the page left out, as boxes without an element. Then
+  it goes like a grid: columns from what the cells need, then the table's width, then
+  rows. A cell is laid out for its own height, and again if its row is higher or if
+  something in it has a height in percent. If the style of an element with left-out
+  parts in it changes, its boxes are made again.
 - An answer says from which height on it looked for floats. It also counts in a room
   with other floats, if those end above that.
 

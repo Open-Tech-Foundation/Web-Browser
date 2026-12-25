@@ -8,7 +8,7 @@ as long as they still differ.
 
 Needs Chrome or Chromium, or CHROME set to one, so CI does not run it. Every case is a
 few boxes inside each other in a window of its own size. A third of them have text, and
-a third have flexboxes. Half as many again have grids. The same seed gives the same cases. Chrome only opens a file written here, with an empty
+a third have flexboxes. Half as many again have grids, and as many tables. The same seed gives the same cases. Chrome only opens a file written here, with an empty
 profile and no network, and has the font that comes with our browser.
 """
 import base64
@@ -111,6 +111,26 @@ GRID_ITEM = {
     "order": ["1", "-1"],
 }
 
+TABLE = {
+    "width": ["200px", "50%", "100%", "20px", "300px"], "height": ["150px", "300px"],
+    "min-width": ["150px"], "max-width": ["60px"],
+    "table-layout": ["fixed"], "border-collapse": ["collapse", "collapse"],
+    "border-spacing": ["0", "5px", "10px 3px"], "border": ["2px solid", "6px solid"],
+    "padding": ["5px"], "direction": ["rtl"], "display": ["inline-table"],
+    "float": ["left"], "margin-left": ["auto", "20px"], "box-sizing": ["content-box"],
+}
+ROW = {"height": ["40px", "10px", "30%"], "position": ["relative"], "top": ["3px"],
+       "border": ["4px solid"], "display": ["none"]}
+COLUMN = {"width": ["50px", "20%", "100px"], "border": ["8px solid"]}
+CELL = {
+    "width": ["50px", "100px", "20%", "50%", "10px"], "height": ["50px", "20px", "40%"],
+    "min-width": ["60px"], "max-width": ["40px"],
+    "padding": ["0", "0 10px", "5px 0"], "border": ["1px solid", "4px solid", "10px solid"],
+    "border-left": ["7px solid", "hidden"], "border-top": ["3px solid", "hidden"],
+    "vertical-align": ["top", "bottom", "middle", "baseline"], "position": ["relative"],
+    "box-sizing": ["border-box"],
+}
+
 WORDS = ("a I to of the and word there letters something, beside- floating "
          "incomprehensibilities AV. (we) 1,000").split()
 INLINE = {
@@ -175,6 +195,41 @@ def grid(rng):
     return styles
 
 
+def table(rng, ids, depth=0):
+    """A table, with texts, blocks and other tables in its cells."""
+    def tag(name, properties, count, more=""):
+        style = ";".join(some(rng, properties, count))
+        return f'<{name} id=b{next(ids)}{more} style="{style}">'
+
+    def cell():
+        spans = "".join(f" {name}={rng.choice([2, 2, 3])}" for name in ("colspan", "rowspan")
+                        if rng.random() < 0.15)
+        kind = rng.random()
+        if kind < 0.1 and depth < 1:
+            inside = table(rng, ids, depth + 1)
+        elif kind < 0.4:
+            size = f"width:{rng.choice([10, 40, 90])}px;height:{rng.choice([5, 20, 60])}px"
+            inside = f'<div id=b{next(ids)} style="{size}"></div>'
+        else:
+            inside = " ".join(rng.choices(WORDS, k=rng.randrange(6)))
+        return f"{tag('td', CELL, 4, spans)}{inside}</td>"
+
+    out = [tag("table", TABLE, 5)]
+    if rng.random() < 0.15:
+        side = {"caption-side": ["bottom"], "margin": ["5px"], "width": ["150px"]}
+        out.append(f"{tag('caption', side, 3)}{' '.join(rng.choices(WORDS, k=3))}</caption>")
+    if rng.random() < 0.1:
+        columns = "".join(tag("col", COLUMN, 3) for _ in range(rng.randrange(1, 4)))
+        out.append(f"{tag('colgroup', COLUMN, 2)}{columns}</colgroup>")
+    for _ in range(rng.choice([1, 1, 2])):
+        name = rng.choice(["tbody", "tbody", "tbody", "thead", "tfoot"])
+        out.append(tag(name, ROW, 2))
+        for _ in range(rng.randrange(1, 4)):
+            out.append(f"{tag('tr', ROW, 3)}{''.join(cell() for _ in range(rng.randrange(1, 4)))}</tr>")
+        out.append(f"</{name}>")
+    return "".join(out) + "</table>"
+
+
 def boxes(rng, ids, depth, kind, is_item=False):
     out = []
     for _ in range(rng.choice([1, 1, 2, 3]) if depth else 3):
@@ -211,10 +266,11 @@ def make(rng, kind=None):
         body += ";height:100%"
     page = rng.choice(["", "", "height:100%", "direction:rtl"])
     kind = kind or rng.choice(KINDS)
-    if kind == "text":
+    if kind in ("text", "tables"):
         page = f"{page + ';' if page else ''}{TEXT}"
+    inside = table(rng, iter(range(1000))) if kind == "tables" else boxes(rng, iter(range(1000)), 0, kind)
     return (f'<!DOCTYPE html><html style="{page}"><body id=body style="{body}">'
-            f"{boxes(rng, iter(range(1000)), 0, kind)}</body></html>")
+            f"{inside}</body></html>")
 
 
 TEXT = "font:17px/24px noto"
@@ -222,6 +278,8 @@ KINDS = ["blocks", "text", "flexboxes"]
 
 
 def kind_of(page):
+    if "<table" in page:
+        return "tables"
     if "display:grid" in page:
         return "grids"
     return "text" if TEXT in page else "flexboxes" if "display:flex" in page else "blocks"
@@ -360,9 +418,12 @@ def differs(page, a, b):
 def smaller(page):
     """The page without one box, without the box around others, or without a property."""
     out = []
-    for tag in re.finditer(r"<(div|canvas|span) id=b\d+ [^>]*>", page):
+    for tag in re.finditer(r"<(div|canvas|span|table|caption|colgroup|tbody|thead|tfoot|tr|td|col) id=b\d+ [^>]*>", page):
+        if tag[1] == "col":
+            out.append(page[:tag.start()] + page[tag.end():])
+            continue
         depth, end = 0, tag.end()
-        for other in re.finditer(r"<(/?)(?:div|canvas|span)[ >]", page[tag.start():]):
+        for other in re.finditer(r"<(/?)(?:div|canvas|span|table|caption|colgroup|tbody|thead|tfoot|tr|td)[ >]", page[tag.start():]):
             depth += -1 if other[1] else 1
             if not depth:
                 end = tag.start() + other.start()
@@ -379,7 +440,8 @@ def smaller(page):
             out.append(page[:style.start(1)] + rest + page[style.end(1):])
     for word in re.finditer(r"(?<=[>\s])([^\s<>=\";]+\s?)(?=[^<>]*<)|<br>", page):
         out.append(page[:word.start()] + page[word.end():])
-    return out
+    # Browsers do not agree about tables without cells.
+    return [page for page in out if "<table" not in page or "<td" in page]
 
 
 def reduced(program, cases):
@@ -414,7 +476,7 @@ def main():
     program = find_chrome()
     rng = random.Random(seed)
     pages = [make(rng) for _ in range(cases)]
-    pages += [make(rng, "grids") for _ in range(cases // 2)]
+    pages += [make(rng, kind) for kind in ("grids", "tables") for _ in range(cases // 2)]
     mine = ours(pages)
     theirs = chrome(program, pages)
     if not len(mine) == len(theirs) == len(pages):
@@ -427,7 +489,7 @@ def main():
         for name in sorted(a.keys() | b.keys()):
             if name not in a or name not in b or differs(page, {name: a[name]}, {name: b[name]}):
                 print(f"    {name}: ours {a.get(name)}, Chrome {b.get(name)}")
-    for kind in [*KINDS, "grids"]:
+    for kind in [*KINDS, "grids", "tables"]:
         count = sum(kind_of(page) == kind for page in pages)
         same = count - sum(kind_of(page) == kind for page, *_ in bad)
         print(f"{same} of {count} pages with {kind} are as in Chrome")

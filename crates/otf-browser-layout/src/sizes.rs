@@ -143,7 +143,11 @@ pub(crate) async fn width(
     edges: &Edges,
 ) -> Length {
     if let Some(width) = room.decided_width {
-        return width.max(edges.across());
+        // The columns alone decide about a cell of a table.
+        return match room.cell {
+            Some(_) => width,
+            None => width.max(edges.across()),
+        };
     }
     let boxes = &source.style.boxes;
     let fill = room.width.max(edges.across());
@@ -167,7 +171,9 @@ pub(crate) async fn width(
     let follows_height = from_height.is_some()
         && matches!(boxes.min_width, values::Size::Auto)
         && !scrolls(boxes.overflow_x);
-    let fits = room.fits && matches!(boxes.width, values::Size::Auto) && from_height.is_none();
+    let fits = (room.fits || source.is_table())
+        && matches!(boxes.width, values::Size::Auto)
+        && from_height.is_none();
     let needs_widths = follows_height
         || fits
         || [&boxes.width, &boxes.min_width, &boxes.max_width]
@@ -565,7 +571,7 @@ pub(crate) async fn widths_in(
 
     let is_known =
         |size: &values::Size| matches!(size, values::Size::Length(length) if !length.has_percent());
-    let inside = if is_known(&boxes.width) {
+    let inside = if is_known(&boxes.width) && !source.is_table() {
         // What is in it may still matter for the limits.
         if depends_on_content(&boxes.min_width) || depends_on_content(&boxes.max_width) {
             widths(cx, id, height).await
@@ -617,6 +623,11 @@ pub(crate) async fn widths_in(
     if let Some(limit) = read(&boxes.min_width) {
         widths.least = widths.least.max(limit.least);
         widths.most = widths.most.max(limit.most);
+    }
+    if source.is_table() {
+        // It is never narrower than its cells.
+        widths.least = widths.least.max(least);
+        widths.most = widths.most.max(least);
     }
     Widths {
         least: widths.least.max(edges.across()) + margin,
