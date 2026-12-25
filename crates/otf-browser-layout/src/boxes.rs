@@ -177,11 +177,20 @@ impl LayoutBox {
 
     /// Whether what is in it is laid out as a flexbox.
     pub(crate) fn is_flexbox(&self) -> bool {
+        self.has_items_in(Inside::Flex)
+    }
+
+    /// The same for a grid.
+    pub(crate) fn is_grid(&self) -> bool {
+        self.has_items_in(Inside::Grid)
+    }
+
+    fn has_items_in(&self, kind: Inside) -> bool {
         let inside = match self.style.boxes.display {
             Display::Box { inside, .. } => Some(inside),
             _ => None,
         };
-        inside == Some(Inside::Flex) && matches!(self.content, Content::Blocks(_))
+        inside == Some(kind) && matches!(self.content, Content::Blocks(_))
     }
 
     /// Whether its answers can depend on the height of what is around it.

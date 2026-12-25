@@ -243,12 +243,7 @@ impl Limits {
 }
 
 /// How wide it makes what is around it, with borders.
-pub(crate) fn widths(
-    source: &LayoutBox,
-    natural: Natural,
-    around_height: Option<Length>,
-    edges: &Edges,
-) -> Widths {
+pub(crate) fn widths(source: &LayoutBox, natural: Natural, around: &Room, edges: &Edges) -> Widths {
     let is_percent = |size: &values::Size| match size {
         values::Size::Length(length) => length.has_percent(),
         values::Size::Stretch => true,
@@ -268,7 +263,8 @@ pub(crate) fn widths(
         }
     }
     let room = Room {
-        around_height,
+        around_height: around.around_height,
+        decided_height: around.decided_height,
         ..Room::default()
     };
     let most = size(&free, natural, &room, edges).width;

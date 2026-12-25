@@ -26,8 +26,8 @@ pub mod values;
 pub use cascade::{Cascade, CustomProperties, MeasureFont, Style, Value, WorkLimit};
 pub use element::{ElementRef, Page, PageState};
 pub use property::{
-    BorderBoxStyle, BoxStyle, Computed, DirectionStyle, FlexStyle, FontStyle, Impact, PaintStyle,
-    Property, TextStyle,
+    AreaStyle, BorderBoxStyle, BoxStyle, Computed, DirectionStyle, FlexStyle, FontStyle, GridStyle,
+    Impact, PaintStyle, Property, TextStyle,
 };
 pub use rules::Rules;
 pub use sheet::{Origin, StyleSheet};

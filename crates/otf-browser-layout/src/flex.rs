@@ -105,7 +105,7 @@ pub(crate) fn begins(source: &LayoutBox) -> (bool, bool) {
 
 /// Where something is in the room there is, seen from the first item or line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     First,
     Center,
     Last,
@@ -120,7 +120,7 @@ enum Place {
 
 impl Place {
     /// `is_reverse` tells whether the first one is where text would end.
-    fn new(to: AlignTo, is_reverse: bool) -> Self {
+    pub fn new(to: AlignTo, is_reverse: bool) -> Self {
         let (start, end) = if is_reverse {
             (Self::Last, Self::First)
         } else {
@@ -145,7 +145,7 @@ impl Place {
     /// two of them.
     ///
     /// `start` is where they go if they are not to stick out where text begins.
-    fn spread(self, rest: Length, count: usize, start: Start) -> (Length, Length) {
+    pub fn spread(self, rest: Length, count: usize, start: Start) -> (Length, Length) {
         let is_over = rest < Length::ZERO;
         let place = match self {
             Self::Between if is_over || count < 2 => Self::First,
@@ -168,13 +168,13 @@ impl Place {
 
 /// Where text begins, and whether something that is too large has to go there.
 #[derive(Clone, Copy, Debug)]
-struct Start {
+pub(crate) struct Start {
     place: Place,
     is_safe: bool,
 }
 
 impl Start {
-    fn new(overflowing: Overflowing, is_reverse: bool) -> Self {
+    pub fn new(overflowing: Overflowing, is_reverse: bool) -> Self {
         Self {
             place: Place::new(AlignTo::Start, is_reverse),
             is_safe: overflowing == Overflowing::Safe,
@@ -229,12 +229,12 @@ fn gaps(style: &FlexStyle, axes: Axes, width: Length, height: Option<Length>) ->
     }
 }
 
-fn is_auto(margin: &AutoLength) -> bool {
+pub(crate) fn is_auto(margin: &AutoLength) -> bool {
     *margin == AutoLength::Auto
 }
 
 /// The items in the order in which they are laid out, and what is positioned.
-fn items_of<'a>(cx: &Cx<'a>, source: &'a LayoutBox) -> (Vec<Child<'a>>, Vec<Child<'a>>) {
+pub(crate) fn items_of<'a>(cx: &Cx<'a>, source: &'a LayoutBox) -> (Vec<Child<'a>>, Vec<Child<'a>>) {
     let blocks: &[BoxId] = match &source.content {
         Content::Blocks(blocks) => blocks,
         _ => &[],
@@ -249,7 +249,7 @@ fn items_of<'a>(cx: &Cx<'a>, source: &'a LayoutBox) -> (Vec<Child<'a>>, Vec<Chil
     (items, positioned)
 }
 
-type Child<'a> = (BoxId, &'a LayoutBox);
+pub(crate) type Child<'a> = (BoxId, &'a LayoutBox);
 
 /// Something that is laid out in the flexbox.
 struct Item<'a> {
@@ -1120,7 +1120,7 @@ fn place_in_line(item: &mut Item<'_>, axes: Axes, line: &Line) -> Length {
 }
 
 /// Which part of a box that is alone goes to the same part of the room.
-fn part_at(place: Place, flips: bool) -> Anchor {
+pub(crate) fn part_at(place: Place, flips: bool) -> Anchor {
     match place {
         Place::Center | Place::Around | Place::Evenly => Anchor::Center,
         Place::Last | Place::LastBaseline if flips => Anchor::Start,
@@ -1170,7 +1170,7 @@ async fn contribution(
             least: width,
             most: width,
         };
-        wanted = replaced::widths(child, natural, height, &edges);
+        wanted = replaced::widths(child, natural, &room, &edges);
     } else {
         let inside = sizes::height_inside(child, &room, &edges);
         let inside = engine::widths(cx, id, inside).await;
@@ -1186,7 +1186,12 @@ async fn contribution(
         Wanted::Auto => own,
         basis => read(basis, content),
     };
-    let base = base.unwrap_or(content.most);
+    // §9.2.3 C: one that follows from the content is as small as that, if the least width is
+    // asked for.
+    let base = Widths {
+        least: base.unwrap_or(content.least),
+        most: base.unwrap_or(content.most),
+    };
     let most = read(&boxes.max_width, content).unwrap_or(Length::MAX);
     let least = read(&boxes.min_width, content).unwrap_or_else(|| {
         if axes.scrolls(boxes) || boxes.min_width != Wanted::Auto {
@@ -1195,7 +1200,7 @@ async fn contribution(
             content.least.min(own.unwrap_or(Length::MAX)).min(most)
         }
     });
-    let limited = |mut size: Length| {
+    let limited = |mut size: Length, base: Length| {
         if flex.grow.0 == 0.0 {
             size = size.min(base);
         }
@@ -1205,8 +1210,8 @@ async fn contribution(
         size.within(least, most).max(edges.across()) + margin.across()
     };
     Widths {
-        least: limited(wanted.least),
-        most: limited(wanted.most),
+        least: limited(wanted.least, base.least),
+        most: limited(wanted.most, base.most),
     }
 }
 

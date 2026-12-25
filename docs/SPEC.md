@@ -353,6 +353,7 @@ builds each part.
 | Lengths: 33,554,432 CSS pixels. Text: 10,000 CSS pixels high. What is more is cut to that, and stops nothing | M5 |
 | Selectors inside each other, by functions or nested rules: 32. The same for media conditions and calculations | M5 |
 | Boxes: 2,000,000. Boxes inside each other: 16,384. Text of one paragraph: 16 MiB | M6 |
+| Lines of a grid: 10,000 each way. An item beyond that is moved to the last | M6 |
 | Style rules, selector work, layout work per update | M5, M6 |
 | Image size in pixels, memory for decoded images | M7 |
 | Memory per page process | M2 |

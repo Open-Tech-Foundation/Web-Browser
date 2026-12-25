@@ -188,9 +188,7 @@ impl Laid {
             used.insert("vertical writing");
         }
         let display = style.computed.show(Property::Display);
-        if display.contains("grid") {
-            used.insert("grid");
-        } else if display.contains("table") {
+        if display.contains("table") {
             used.insert("tables");
         }
         match &*element.name {

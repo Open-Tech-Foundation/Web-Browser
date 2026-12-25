@@ -28,7 +28,7 @@
   sheets that ask for too much work. It passes the tests of Web Platform Tests that we
   can read without running scripts.
 - The layout engine, so far for blocks, their margins, images, floating boxes, lines of
-  text with inline boxes, boxes with a `position`, and flexboxes. It tells how far each
+  text with inline boxes, boxes with a `position`, flexboxes, and grids. It tells how far each
   box can be scrolled. OTF Fonts shapes the text and breaks the lines, also
   where wrapping and spacing differ inside a line, so far with the one font that
   comes with the browser. After a change only what it affects is laid out again. Nothing
@@ -46,6 +46,8 @@
 - `ex`, `ch`, `cap`, `ic` and `lh` have the sizes of the real font.
 - Percentages of heights count when a box gets its width from its content, and columns of a
   flexbox that wraps are as wide as all their lines.
+- An item of a flexbox that cannot shrink, and whose `flex-basis` is a percentage or its
+  content, can be as narrow as its longest word where the smallest width is asked for.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes,
   grids and alignment, with their shorthands, logical properties, `calc()` with percentages, and

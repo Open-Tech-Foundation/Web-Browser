@@ -393,6 +393,26 @@ fn items_need_what_their_style_says_but_no_less_than_their_content() {
 }
 
 #[test]
+fn a_basis_that_follows_from_the_content_can_be_small() {
+    let word = "<i style='float:left;width:50px;height:1px'></i>";
+    // The item itself has its ideal width again, if that does not depend on the flexbox.
+    for (basis, expected) in [
+        ("auto", "o: 0 0 50 1"),
+        ("content", "o: 0 0 50 1"),
+        ("70%", "o: 0 0 50 2"),
+        ("calc(70% - 10.5px)", "o: 0 0 50 2"),
+    ] {
+        check(
+            &format!(
+                "<div id=o style='width:min-content;display:flex'>
+                 <div style='flex:1 0 {basis}'>{word}{word}</div></div>"
+            ),
+            &[expected],
+        );
+    }
+}
+
+#[test]
 fn a_column_is_as_wide_as_its_lines() {
     check(
         "<div id=o style='float:left;display:flex;flex-flow:column wrap;height:50px;gap:5px'>

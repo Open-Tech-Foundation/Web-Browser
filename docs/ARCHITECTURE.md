@@ -382,6 +382,11 @@ useful size is wanted, and the floats and margins that reach in.
   size it decided. The room says so, and also whether a decided height may be used for
   percentages. A box that does not look at the height around it is asked without it, so
   that more questions are the same.
+- A grid goes the same way for all its items: it places them in cells, gives the columns
+  their sizes, then the rows, which need the columns, and lays out each item in its
+  area. An absolutely positioned box can refer to its lines, also from deeper inside. If
+  it has no insets, it is aligned in the area these make, as the Web Platform Tests
+  want; the standard names the content of the grid.
 - An answer says from which height on it looked for floats. It also counts in a room
   with other floats, if those end above that.
 

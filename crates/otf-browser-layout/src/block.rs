@@ -521,7 +521,7 @@ impl Flow {
         answer: Answer,
     ) {
         let mut baselines = answer.fragment.baselines;
-        if !child.is_flexbox() && sizes::scrolls(child.style.boxes.overflow_y) {
+        if !child.is_flexbox() && !child.is_grid() && sizes::scrolls(child.style.boxes.overflow_y) {
             // CSS Box Alignment 3 §9.1: the last one of a block that can be scrolled is
             // always where its margin ends.
             let end = answer.fragment.size.height + margin.bottom;

@@ -95,6 +95,19 @@ pub(crate) struct Waiting {
     is_fixed: bool,
     /// The inline box that it refers to, if it is one.
     pub inline: Option<BoxId>,
+    /// The part of a grid that it refers to, if it waits in one.
+    pub area: Option<Area>,
+}
+
+/// CSS Grid Layout 2 §10.1: a part of a grid for something absolutely positioned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Area {
+    /// From the corner of the grid: top, right, bottom and left.
+    pub edges: [Option<Length>; 4],
+    /// Whether the box is right in the grid. Then it is aligned in this part if it has no
+    /// insets. The standard says so only of the content of the grid, but the Web Platform
+    /// Tests want this.
+    pub is_child: bool,
 }
 
 impl Waiting {
@@ -106,6 +119,7 @@ impl Waiting {
             part,
             is_fixed,
             inline: child.inside.filter(|_| !is_fixed),
+            area: None,
         }
     }
 
@@ -114,6 +128,7 @@ impl Waiting {
     pub fn seen_from(mut self, at: Point, holder: &LayoutBox) -> Self {
         self.at.x += at.x;
         self.at.y += at.y;
+        self.area = None;
         if !self.is_fixed {
             self.inline = self.inline.or(holder.inside);
         }
@@ -242,6 +257,39 @@ struct Around {
     scrolls: (bool, bool),
 }
 
+impl Around {
+    /// Where the same part of it is as that of a box.
+    fn place(&self, (across, down): (Anchor, Anchor)) -> Point {
+        let place = |part: Anchor, all: Length| match part {
+            Anchor::Start => Length::ZERO,
+            Anchor::Center => all.half(),
+            Anchor::End => all,
+        };
+        Point {
+            x: self.at.x + place(across, self.size.width),
+            y: self.at.y + place(down, self.size.height),
+        }
+    }
+
+    /// The part between some edges: top, right, bottom and left.
+    fn part(self, [top, right, bottom, left]: [Option<Length>; 4]) -> Self {
+        let at = Point {
+            x: left.unwrap_or(self.at.x),
+            y: top.unwrap_or(self.at.y),
+        };
+        let right = right.unwrap_or(self.at.x + self.size.width);
+        let bottom = bottom.unwrap_or(self.at.y + self.size.height);
+        Self {
+            at,
+            size: Size {
+                width: (right - at.x).or_zero(),
+                height: (bottom - at.y).or_zero(),
+            },
+            ..self
+        }
+    }
+}
+
 /// Lays out the boxes that waited for a box, and tells how far what is in it reaches.
 /// `follows` are the edges of its lines, and `end` is where what is in it ends, from its
 /// corner. Gives those that wait for another box still.
@@ -340,7 +388,7 @@ async fn settle(
     let mut still = Vec::new();
     let mut rest = waiting;
     rest.reverse();
-    while let Some(waiting) = rest.pop() {
+    while let Some(mut waiting) = rest.pop() {
         let Some(child) = cx.boxes.get(waiting.id) else {
             continue;
         };
@@ -356,7 +404,16 @@ async fn settle(
                 scrolls: (false, false),
                 ..own
             },
-            None if is_window || is_own && !waiting.is_fixed => own,
+            None if is_window || is_own && !waiting.is_fixed => match waiting.area {
+                Some(area) => {
+                    let part = own.part(area.edges);
+                    if area.is_child {
+                        waiting.at = part.place(waiting.part);
+                    }
+                    part
+                }
+                None => own,
+            },
             _ => {
                 still.push(waiting);
                 continue;
@@ -646,6 +703,7 @@ async fn lay_out(
             x: waiting.at.x + at.x,
             y: waiting.at.y + at.y,
         },
+        area: None,
         ..*waiting
     });
     let placed = Placed {

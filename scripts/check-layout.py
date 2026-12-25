@@ -33,6 +33,7 @@ AREAS = [
     ("css/css-position", "positioning"),
     ("css/css-align/abspos", "positioning"),
     ("css/css-flexbox", "flexbox"),
+    ("css/css-grid", "grid"),
     ("css/CSS2/normal-flow", "blocks"),
     ("css/css-align", "blocks"),
     ("css/css-box", "blocks"),

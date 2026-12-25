@@ -284,6 +284,23 @@ of a flexbox that wraps.
 *Cost:* some flexboxes are wider or narrower than in Chrome. `tsr chrome:check` shows them
 among its differences.
 
+## D40: Tracks of grids get their sizes as the standard says
+
+2026-12-25. Where [CSS Grid](https://drafts.csswg.org/css-grid-2/#algo-track-sizing) is
+clear and Chrome 159 does something else, we follow the standard:
+
+- While a grid looks for its smallest or ideal width, an item counts with its smallest
+  content, not only with its least size.
+- What an item needs beyond the limits of the tracks that have to grow first goes to the
+  other tracks it spans, as long as those have room.
+- A negative line number in a grid without tracks of its own makes all tracks up to it.
+- The height of a row never decides the ideal width of an item with `aspect-ratio`.
+
+*Rejected:* what Chrome does in each case. Web Platform Tests want the first tracks to
+grow alone in one test, and what we do in another.
+*Cost:* some grids are wider or narrower than in Chrome. `tsr chrome:check` shows them
+among its differences.
+
 ---
 
 ## Open questions

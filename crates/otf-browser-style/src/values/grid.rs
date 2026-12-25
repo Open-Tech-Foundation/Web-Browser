@@ -75,6 +75,18 @@ pub enum TrackSize {
 }
 
 impl TrackSize {
+    /// Whether it depends on the size of the grid.
+    #[must_use]
+    pub fn has_percent(&self) -> bool {
+        let is_percent =
+            |breadth: &Breadth| matches!(breadth, Breadth::Length(length) if length.has_percent());
+        match self {
+            Self::Breadth(both) => is_percent(both),
+            Self::MinMax(least, most) => is_percent(least) || is_percent(most),
+            Self::FitContent(length) => length.has_percent(),
+        }
+    }
+
     /// Whether one of the limits is a length, so that it can be counted how many fit.
     fn is_fixed(&self) -> bool {
         let is = |breadth: &Breadth| matches!(breadth, Breadth::Length(_));

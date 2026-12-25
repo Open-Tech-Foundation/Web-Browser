@@ -542,10 +542,10 @@ async fn objects(cx: &Cx<'_>, lines: &Lines, inner: &Inner) -> Vec<Object> {
             child.style.boxes.overflow_y,
             Overflow::Visible | Overflow::Clip
         );
-        // A flexbox stands on its first line, and does so also if it clips.
-        let is_flexbox = child.is_flexbox();
-        let baseline = fragment.baselines.filter(|_| is_flexbox || !clips);
-        let baseline = baseline.map(|(first, last)| if is_flexbox { first } else { last });
+        // A flexbox or grid stands on its first line, and does so also if it clips.
+        let has_items = child.is_flexbox() || child.is_grid();
+        let baseline = fragment.baselines.filter(|_| has_items || !clips);
+        let baseline = baseline.map(|(first, last)| if has_items { first } else { last });
         objects.push(Object {
             margin,
             width: fragment.size.width + margin.across(),

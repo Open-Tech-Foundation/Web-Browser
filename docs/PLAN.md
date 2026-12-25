@@ -165,7 +165,7 @@ The dedicated engine, in this order. Its design is in
 - [ ] `text-align-last` and `unicode-bidi`
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox
-- [ ] Grid
+- [x] Grid
 - [ ] Tables
 - [ ] Pages made to be deep, wide or slow
 

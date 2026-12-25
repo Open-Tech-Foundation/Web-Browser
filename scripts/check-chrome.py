@@ -8,7 +8,7 @@ as long as they still differ.
 
 Needs Chrome or Chromium, or CHROME set to one, so CI does not run it. Every case is a
 few boxes inside each other in a window of its own size. A third of them have text, and
-a third have flexboxes. The same seed gives the same cases. Chrome only opens a file written here, with an empty
+a third have flexboxes. Half as many again have grids. The same seed gives the same cases. Chrome only opens a file written here, with an empty
 profile and no network, and has the font that comes with our browser.
 """
 import base64
@@ -85,6 +85,32 @@ FLEX_ITEM = {
     "order": ["1", "-1"],
 }
 
+TRACKS = ["40px", "100px", "auto", "auto", "1fr", "2fr", "0.3fr", "min-content", "max-content",
+          "20%", "minmax(0,1fr)", "minmax(20px,auto)", "minmax(auto,60px)",
+          "minmax(min-content,2fr)", "fit-content(50px)", "[a]", "[b]", "repeat(2,[a] 30px)",
+          "repeat(2,auto)"]
+REPEATS = ["repeat(auto-fill,50px)", "repeat(auto-fit,70px)", "repeat(auto-fit,minmax(90px,1fr))"]
+GRID = {
+    "grid-auto-rows": ["30px", "1fr", "20px auto", "10%"],
+    "grid-auto-columns": ["30px", "1fr", "min-content", "20px auto"],
+    "grid-auto-flow": ["column", "dense", "column dense"],
+    "grid-template-areas": ["'a b' 'a c'", "'. b b' 'a . c'"],
+    "justify-content": ["center", "end", "left", "right", "space-between", "space-around",
+                        "space-evenly", "safe center", "start"],
+    "align-content": ["center", "end", "start", "space-between", "space-around", "space-evenly"],
+    "justify-items": ["center", "end", "start", "stretch", "self-end", "left", "right"],
+    "align-items": ["center", "end", "start", "stretch", "baseline", "last baseline"],
+    "row-gap": ["5px", "10%"], "column-gap": ["7px", "5%"],
+}
+EDGES = ["1", "2", "3", "-1", "-2", "span 2", "span 3", "a", "b", "c", "2 a", "span b", "auto"]
+GRID_ITEM = {
+    "grid-row-start": EDGES, "grid-row-end": EDGES,
+    "grid-column-start": EDGES, "grid-column-end": EDGES,
+    "justify-self": ["center", "end", "start", "stretch", "self-start", "left", "right"],
+    "align-self": ["center", "end", "start", "stretch", "baseline", "last baseline"],
+    "order": ["1", "-1"],
+}
+
 WORDS = ("a I to of the and word there letters something, beside- floating "
          "incomprehensibilities AV. (we) 1,000").split()
 INLINE = {
@@ -138,6 +164,17 @@ def line(rng, ids, depth=0):
     return "".join(out)
 
 
+def grid(rng):
+    styles = ["display:grid", *some(rng, GRID, 5)]
+    for direction in ("columns", "rows"):
+        tracks = rng.choices(TRACKS, k=rng.randrange(4))
+        if rng.random() < 0.15:
+            tracks = [*(t for t in tracks if "px" in t or "[" in t), rng.choice(REPEATS)]
+        if tracks:
+            styles.append(f"grid-template-{direction}:{' '.join(tracks)}")
+    return styles
+
+
 def boxes(rng, ids, depth, kind, is_item=False):
     out = []
     for _ in range(rng.choice([1, 1, 2, 3]) if depth else 3):
@@ -145,11 +182,14 @@ def boxes(rng, ids, depth, kind, is_item=False):
         chosen = set(rng.choices(list(PROPERTIES), WEIGHTS, k=rng.randrange(5)))
         styles = [f"{p}:{rng.choice(PROPERTIES[p])}" for p in sorted(chosen)]
         if is_item:
-            styles += some(rng, FLEX_ITEM, 4)
+            styles += some(rng, GRID_ITEM if kind == "grids" else FLEX_ITEM, 4)
         is_flexbox = kind == "flexboxes" and rng.random() < 0.5
         if is_flexbox:
             styles = [s for s in styles if not s.startswith("display")]
             styles += ["display:flex", *some(rng, FLEXBOX, 5)]
+        is_grid = kind == "grids" and rng.random() < 0.5
+        if is_grid:
+            styles = [s for s in styles if not s.startswith("display")] + grid(rng)
         style = ";".join(styles)
         if kind == "text" and rng.random() < 0.5:
             style = ";".join([*filter(None, [style]), *some(rng, IN_BLOCK, 3)])
@@ -159,18 +199,18 @@ def boxes(rng, ids, depth, kind, is_item=False):
             size = f"width={rng.choice([10, 60, 200])} height={rng.choice([10, 50])}"
             out.append(f'<canvas id={name} {size} style="display:block;{style}"></canvas>')
             continue
-        goes_on = depth < 4 and rng.random() < (0.9 if is_flexbox else 0.6)
-        inside = boxes(rng, ids, depth + 1, kind, is_flexbox) if goes_on else ""
+        goes_on = depth < 4 and rng.random() < (0.9 if is_flexbox or is_grid else 0.6)
+        inside = boxes(rng, ids, depth + 1, kind, is_flexbox or is_grid) if goes_on else ""
         out.append(f'<div id={name} style="{style}">{inside}</div>')
     return "".join(out)
 
 
-def make(rng):
+def make(rng, kind=None):
     body = f"margin:{rng.choice([0, 8])}px"
     if rng.random() < 0.3:
         body += ";height:100%"
     page = rng.choice(["", "", "height:100%", "direction:rtl"])
-    kind = rng.choice(KINDS)
+    kind = kind or rng.choice(KINDS)
     if kind == "text":
         page = f"{page + ';' if page else ''}{TEXT}"
     return (f'<!DOCTYPE html><html style="{page}"><body id=body style="{body}">'
@@ -182,6 +222,8 @@ KINDS = ["blocks", "text", "flexboxes"]
 
 
 def kind_of(page):
+    if "display:grid" in page:
+        return "grids"
     return "text" if TEXT in page else "flexboxes" if "display:flex" in page else "blocks"
 
 
@@ -372,9 +414,10 @@ def main():
     program = find_chrome()
     rng = random.Random(seed)
     pages = [make(rng) for _ in range(cases)]
+    pages += [make(rng, "grids") for _ in range(cases // 2)]
     mine = ours(pages)
     theirs = chrome(program, pages)
-    if not len(mine) == len(theirs) == cases:
+    if not len(mine) == len(theirs) == len(pages):
         sys.exit("some cases have no answer")
     bad = [case for case in zip(pages, mine, theirs) if differs(*case)]
     # The shortest ones say the most.
@@ -384,7 +427,7 @@ def main():
         for name in sorted(a.keys() | b.keys()):
             if name not in a or name not in b or differs(page, {name: a[name]}, {name: b[name]}):
                 print(f"    {name}: ours {a.get(name)}, Chrome {b.get(name)}")
-    for kind in KINDS:
+    for kind in [*KINDS, "grids"]:
         count = sum(kind_of(page) == kind for page in pages)
         same = count - sum(kind_of(page) == kind for page, *_ in bad)
         print(f"{same} of {count} pages with {kind} are as in Chrome")

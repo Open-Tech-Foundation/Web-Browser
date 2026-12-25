@@ -15,7 +15,7 @@ use crate::floats::{FloatBox, Floats};
 use crate::positioned::Waiting;
 use crate::text::TextMeasure;
 use crate::{
-    BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, flex, replaced, sizes,
+    BoxId, Change, Fragment, Length, LimitReached, Size, Source, block, flex, grid, replaced, sizes,
 };
 
 /// How many questions may wait for each other.
@@ -454,6 +454,8 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
         replaced::lay_out(&cx, id, room.clone()).await
     } else if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
         flex::lay_out(&cx, id, room.clone()).await
+    } else if cx.boxes.get(id).is_some_and(LayoutBox::is_grid) {
+        grid::lay_out(&cx, id, room.clone()).await
     } else {
         block::lay_out(&cx, id, room.clone()).await
     };
@@ -470,6 +472,8 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
 async fn work_out_widths(cx: Cx<'_>, id: BoxId, height: Option<Length>) {
     let widths = if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
         flex::widths_inside(&cx, id, height).await
+    } else if cx.boxes.get(id).is_some_and(LayoutBox::is_grid) {
+        grid::widths_inside(&cx, id, height).await
     } else {
         sizes::widths_inside(&cx, id, height).await
     };
