@@ -290,11 +290,15 @@ among its differences.
 clear and Chrome 159 does something else, we follow the standard:
 
 - While a grid looks for its smallest or ideal width, an item counts with its smallest
-  content, not only with its least size.
+  content, not only with its least size. For the ideal width, tracks with `fr` and
+  items over several tracks count with all of their content.
 - What an item needs beyond the limits of the tracks that have to grow first goes to the
   other tracks it spans, as long as those have room.
 - A negative line number in a grid without tracks of its own makes all tracks up to it.
 - The height of a row never decides the ideal width of an item with `aspect-ratio`.
+- Rows do not grow beyond the `max-height` of the grid.
+- An item whose height follows from a row that follows from it shares no line of text.
+- Tracks with less than 1fr take that part of the content once, not twice.
 
 *Rejected:* what Chrome does in each case. Web Platform Tests want the first tracks to
 grow alone in one test, and what we do in another.

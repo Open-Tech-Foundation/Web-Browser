@@ -777,7 +777,14 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         Some(Area { edges, is_child })
     };
     let mut waiting = Vec::new();
-    let mut end = edges.top();
+    // §5.3: the grid counts in what can be scrolled to, whether something is in it or not.
+    let extent = |tracks: &[Track]| tracks::area(tracks, &(0..tracks.len()));
+    let (grid_top, grid_bottom) = extent(&rows);
+    let mut grid_sides = extent(&columns);
+    if is_rtl {
+        grid_sides = (all.width - grid_sides.1, all.width - grid_sides.0);
+    }
+    let mut end = edges.top() + grid_bottom.or_zero();
     let mut tops = Vec::with_capacity(grid.items.len());
     for item in &mut grid.items {
         let shift = shared.shift(item);
@@ -872,10 +879,10 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     fragment.border = edges.border;
     fragment.padding = edges.padding;
     let follows = Sides {
-        top: edges.top(),
-        right: edges.left(),
-        bottom: edges.top(),
-        left: edges.left() + inner.width,
+        top: edges.top() + grid_top,
+        right: edges.left() + grid_sides.1,
+        bottom: end,
+        left: edges.left() + grid_sides.0,
     };
     let waiting = positioned::complete(
         cx,
@@ -1003,17 +1010,24 @@ pub(crate) async fn widths_inside(
     };
     let gap = read_gap(&flex.column_gap, None);
     let row_gap = read_gap(&flex.row_gap, height);
+    // Limits of the height count here through the ratio.
+    let (least, most) = sizes::limits_from_height(boxes, &room, &edges);
+    let least = (least > edges.across()).then(|| least - edges.across());
+    let most = (most < Length::MAX).then(|| (most - edges.across()).or_zero());
     let across = Fill::new(
         limit(&boxes.width, true),
-        limit(&boxes.max_width, true),
-        limit(&boxes.min_width, true),
+        [limit(&boxes.max_width, true), most]
+            .into_iter()
+            .flatten()
+            .min(),
+        limit(&boxes.min_width, true).max(least),
     );
     let down = Fill::new(
         height,
         limit(&boxes.max_height, false),
         limit(&boxes.min_height, false),
     );
-    let grid = Grid::new(
+    let mut grid = Grid::new(
         cx,
         source,
         repeats(&style.rows, row_gap, down, height),
@@ -1021,15 +1035,42 @@ pub(crate) async fn widths_inside(
     )
     .await;
     let rows = grid.rows.tracks(height);
-    let of = async |space: Space| {
-        let mut columns = grid.columns.tracks(None);
-        let height = |item: &Item<'_>| item.fixed_height(&rows, row_gap);
-        let needs = grid.across(cx, &columns, (gap, space), height).await;
-        tracks::size(&mut columns, &needs, gap, space, false);
-        tracks::total(&columns, gap)
+    // §12.1: as in the layout, the columns once more if the height of the rows matters.
+    let is_open = |item: &Item<'_>| {
+        item.source.uses_height_around() && item.fixed_height(&rows, row_gap).is_none()
     };
-    let least = of(Space::Least).await;
-    let most = of(Space::Most).await;
+    let has_open = grid.items.iter().any(is_open);
+    let down_space = match height {
+        Some(height) => Space::Known(height),
+        None => Space::Open {
+            least: limit(&boxes.min_height, false).unwrap_or_default(),
+            most: limit(&boxes.max_height, false).unwrap_or(Length::MAX),
+        },
+    };
+    let stretches = content_place(flex.align_content, false).stretches;
+    let mut widths = [Length::ZERO; 2];
+    for (width, space) in widths.iter_mut().zip([Space::Least, Space::Most]) {
+        let mut columns = grid.columns.tracks(None);
+        let fixed = |item: &Item<'_>| item.fixed_height(&rows, row_gap);
+        let needs = grid.across(cx, &columns, (gap, space), fixed).await;
+        tracks::size(&mut columns, &needs, gap, space, false);
+        if has_open {
+            tracks::line_up(&mut columns, gap, Default::default());
+            let mut rows = rows.clone();
+            let down = grid.down(cx, &columns, &rows, (row_gap, down_space)).await;
+            tracks::size(&mut rows, &down, row_gap, down_space, stretches);
+            tracks::line_up(&mut rows, row_gap, Default::default());
+            let height = |item: &Item<'_>| {
+                let (from, to) = tracks::area(&rows, &item.rows);
+                Some(to - from)
+            };
+            columns = grid.columns.tracks(None);
+            let needs = grid.across(cx, &columns, (gap, space), height).await;
+            tracks::size(&mut columns, &needs, gap, space, false);
+        }
+        *width = tracks::total(&columns, gap);
+    }
+    let [least, most] = widths;
     Widths {
         least,
         most: most.max(least),

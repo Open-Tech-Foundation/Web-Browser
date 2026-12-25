@@ -365,3 +365,41 @@ fn grids_inside_each_other_do_not_take_long() {
         assert!(result.is_ok(), "{style}");
     }
 }
+
+#[test]
+fn height_limits_count_for_repeated_columns_through_the_ratio() {
+    let columns = "float:left;aspect-ratio:1;grid-template-columns:repeat(auto-fill,50px);";
+    check(
+        &grid(&format!("{columns}min-height:60px"), &[]),
+        &["g: 0 0 100 100"],
+    );
+    check(
+        &grid(&format!("{columns}max-height:120px"), &[]),
+        &["g: 0 0 100 100"],
+    );
+}
+
+#[test]
+fn an_ideal_width_knows_how_high_the_rows_are() {
+    // The image is as high as half of its row, which is as high as the image alone.
+    check(
+        "<div id=g style='float:left;display:grid'>\
+         <img id=a data-size='200 40' style='display:block;max-height:50%'></div>",
+        &["g: 0 0 100 40", "a: 0 0 100 20"],
+    );
+}
+
+#[test]
+fn the_grid_itself_can_be_scrolled_to() {
+    let reach = |style: &str| {
+        let laid = Laid::new(&grid(&format!("overflow:hidden;{style}"), &[]));
+        let reach = laid.fragment_of("g").reach;
+        [reach.top, reach.right, reach.bottom, reach.left].map(|side| side.to_px())
+    };
+    let tracks = "width:20px;height:30px;grid-template:50px / 90px;";
+    assert_eq!(reach(tracks), [0.0, 70.0, 20.0, 0.0]);
+    assert_eq!(
+        reach(&format!("{tracks}direction:rtl")),
+        [0.0, 0.0, 20.0, 70.0]
+    );
+}

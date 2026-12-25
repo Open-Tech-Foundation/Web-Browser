@@ -50,6 +50,9 @@
   content, can be as narrow as its longest word where the smallest width is asked for.
 - A grid that repeats columns with `auto-fill` or `auto-fit` counts a percentage in its
   `max-width` or padding when it is as wide as its content.
+- A grid as wide as its content knows how high its rows are, and repeats columns with
+  `auto-fill` as its height allows if it has an `aspect-ratio`.
+- The tracks of a grid can be scrolled to, also if nothing is in them.
 - Text right in a box that is moved with `position: relative` moves once, not twice.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes,
