@@ -117,7 +117,13 @@ impl Laid {
             StyleSheet::new(&css, otf_browser_style::Origin::Author),
         ];
         let rules = Rules::new(&sheets, &device);
-        let styles = style_all(&document, &PageState::default(), &rules, 1_000_000_000)?;
+        let styles = style_all(
+            &document,
+            &PageState::default(),
+            &rules,
+            fonts,
+            1_000_000_000,
+        )?;
         let source = Source {
             document: &document,
             style: &|node| styles.get(&node),

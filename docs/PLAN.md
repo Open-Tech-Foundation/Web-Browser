@@ -131,8 +131,7 @@ without its own styling.
 - [ ] `otf-browser-style`: the same for grids, backgrounds, images, shadows, transforms,
   text decoration, `content` and counters, and the rest of the font properties
 - [ ] `color-mix()` and colours made of others, with our own code as for `sin()`
-- [ ] Sizes of a font from the font itself, for `ex`, `ch` and `lh`: so far they are
-  assumed from its size
+- [x] Sizes of a font from the font itself, for `ex`, `ch`, `cap`, `ic` and `lh`
 - [ ] The `width` and `height` of `<img>` and the like, and `<br>`, as styles
 - [ ] `@import`, with the network of M3; `@scope`, `@property`
 - [ ] `otf-browser-dom` lists what changed, for incremental style

@@ -58,7 +58,13 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
     };
     let sheets = [StyleSheet::user_agent()];
     let rules = Rules::new(&sheets, &device);
-    let styles = style_all(&document, &PageState::default(), &rules, 1_000_000_000)?;
+    let styles = style_all(
+        &document,
+        &PageState::default(),
+        &rules,
+        fonts,
+        1_000_000_000,
+    )?;
     let source = Source {
         document: &document,
         style: &|node| styles.get(&node),

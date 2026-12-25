@@ -305,6 +305,9 @@ security rule can be tested without a window, a network or a second process.
 | `Host`: load, navigate, show | `page` | Messages to the browser process | In memory |
 | `Window`: show pixels, read input | `ui` | `otf-browser`, with `os` | An image, and scripted input |
 
+`style` needs a single answer from the fonts, how large `ex`, `ch` and the like are. So
+`page` gives it a function, not a trait.
+
 ### 7.5 One update of a page
 
 ```text

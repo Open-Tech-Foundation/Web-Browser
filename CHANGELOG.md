@@ -36,6 +36,10 @@
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
   area, with a list of the known failures and why they fail.
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
+- `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
+- `ex`, `ch`, `cap`, `ic` and `lh` have the sizes of the real font.
+- Percentages of heights count when a box gets its width from its content, and columns of a
+  flexbox that wraps are as wide as all their lines.
 - The [design for the layout engine](docs/ARCHITECTURE.md#8-layout-engine).
 - Computed values: the properties for boxes, text, fonts, borders, flexboxes and
   alignment, with their shorthands, logical properties, `calc()` with percentages, and

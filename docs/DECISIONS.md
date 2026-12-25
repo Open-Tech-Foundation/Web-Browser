@@ -268,6 +268,22 @@ the block has `white-space: nowrap` or `pre`. If only a `<span>` in it has, Chro
 the text down as we do, so it does not follow a rule of its own either.
 *Cost:* such a page is higher than in Chrome.
 
+## D39: Items in a row need their own width or that of their content, whichever is larger
+
+2026-12-25. How wide a flexbox is by its content follows
+[CSS Flexbox](https://drafts.csswg.org/css-flexbox-1/#intrinsic-item-contributions): an item
+counts with its `width` or with what is in it, whichever is larger, and no more or less
+than its `flex-basis` if it cannot grow or shrink. The maintainer's rule for layout is the
+standard first, and Chrome where that is unclear.
+
+Of the two ways that the standard then allows to add them up, we use the one that it calls
+compatible with the web: the sum.
+
+*Rejected:* what Chrome 159 does. It takes the `width` alone, and does not limit the items
+of a flexbox that wraps.
+*Cost:* some flexboxes are wider or narrower than in Chrome. `tsr chrome:check` shows them
+among its differences.
+
 ---
 
 ## Open questions

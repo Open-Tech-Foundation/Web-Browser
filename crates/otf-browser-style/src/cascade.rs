@@ -74,6 +74,37 @@ pub struct Style {
     has_items: bool,
 }
 
+/// Tells the sizes of the first font of a style. The height of a line is that of `normal`.
+pub type MeasureFont<'s> = dyn Fn(&FontStyle) -> FontSizes + 's;
+
+/// What fonts measure, or nothing but what their size tells.
+#[derive(Clone, Copy)]
+struct Measure<'s>(Option<&'s MeasureFont<'s>>);
+
+impl fmt::Debug for Measure<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Measure").field(&self.0.is_some()).finish()
+    }
+}
+
+impl Measure<'_> {
+    fn sizes(self, font: &FontStyle) -> FontSizes {
+        let sizes = match self.0 {
+            Some(measure) => measure(font),
+            None => FontSizes::assumed(font.size.0),
+        };
+        let line_height = match font.line_height {
+            LineHeight::Normal => sizes.line_height,
+            LineHeight::Number(number) => number * sizes.size,
+            LineHeight::Length(length) => length,
+        };
+        FontSizes {
+            line_height,
+            ..sizes
+        }
+    }
+}
+
 /// Decides which rules win, for one element after another.
 #[derive(Debug)]
 pub struct Cascade<'s, 'p> {
@@ -81,6 +112,7 @@ pub struct Cascade<'s, 'p> {
     context: Context<'s, ElementRef<'p>>,
     /// The font of the root element, once that is known.
     root_font: FontSizes,
+    measure: Measure<'s>,
     work: u64,
 }
 
@@ -111,9 +143,19 @@ impl<'s, 'p> Cascade<'s, 'p> {
         Self {
             rules,
             context: Context::new(budget),
-            root_font: INITIAL.font.sizes(),
+            root_font: Measure(None).sizes(&INITIAL.font),
+            measure: Measure(None),
             work: budget,
         }
+    }
+
+    /// Takes the sizes that `ex`, `ch` and the like are relative to from real fonts.
+    /// Without this they are assumed.
+    #[must_use]
+    pub fn with_fonts(mut self, measure: &'s MeasureFont<'s>) -> Self {
+        self.measure = Measure(Some(measure));
+        self.root_font = self.measure.sizes(&INITIAL.font);
+        self
     }
 
     /// The style of an element, given that of its parent. The root element, which has
@@ -264,7 +306,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
             cycle: usize::MAX,
             left: self.work,
         };
-        let mut builder = Builder::new(parent, self.root_font, &self.rules.device);
+        let mut builder = Builder::new(parent, self.root_font, self.measure, &self.rules.device);
 
         // First the direction, which tells what the logical properties are.
         let direction = Longhand::same(Property::Direction);
@@ -315,7 +357,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
             }
         }
         if parent.is_none() {
-            self.root_font = builder.computed.font.sizes();
+            self.root_font = self.measure.sizes(&builder.computed.font);
         }
         let (computed, has_items) = builder.finish();
         Ok(Style {
@@ -332,6 +374,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
 struct Builder<'b> {
     parent: Option<&'b Style>,
     computed: Computed,
+    measure: Measure<'b>,
     reader: Reader,
     /// Whether the size of the font is known, and then its other properties.
     knows_size: bool,
@@ -339,14 +382,20 @@ struct Builder<'b> {
 }
 
 impl<'b> Builder<'b> {
-    fn new(parent: Option<&'b Style>, root_font: FontSizes, device: &Device) -> Self {
+    fn new(
+        parent: Option<&'b Style>,
+        root_font: FontSizes,
+        measure: Measure<'b>,
+        device: &Device,
+    ) -> Self {
         let inherited = parent.map_or(&*INITIAL, |parent| &parent.computed);
         Self {
             parent,
             computed: Computed::inherit(inherited),
+            measure,
             reader: Reader {
                 units: Units {
-                    font: inherited.font.sizes(),
+                    font: measure.sizes(&inherited.font),
                     root_font,
                     ..device.units
                 },
@@ -365,13 +414,13 @@ impl<'b> Builder<'b> {
             // The height of a line is still that of the parent, for `line-height: 1lh`.
             self.reader.units.font = FontSizes {
                 line_height: self.reader.units.font.line_height,
-                ..self.computed.font.sizes()
+                ..self.measure.sizes(&self.computed.font)
             };
             self.set_root_font();
         }
         if !self.knows_font && !property.is_of_font() && property > Property::FontSize {
             self.knows_font = true;
-            self.reader.units.font = self.computed.font.sizes();
+            self.reader.units.font = self.measure.sizes(&self.computed.font);
             self.set_root_font();
         }
         let from_parent = match winner {
@@ -428,14 +477,13 @@ impl<'b> Builder<'b> {
         } else {
             boxes.float
         };
-        // One side cannot be seen beyond the box if the other scrolls.
+        // Nothing is seen beyond the box on one side if the other scrolls.
         let (mut x, mut y) = (boxes.overflow_x, boxes.overflow_y);
         let scrolls = |overflow| !matches!(overflow, Overflow::Visible | Overflow::Clip);
         if scrolls(x) || scrolls(y) {
             for overflow in [&mut x, &mut y] {
                 *overflow = match *overflow {
                     Overflow::Visible => Overflow::Auto,
-                    Overflow::Clip => Overflow::Hidden,
                     other => other,
                 };
             }
@@ -487,22 +535,6 @@ impl<'b> Builder<'b> {
 
         let has_items = display.has_items() || display == Display::Contents && is_item;
         (self.computed, has_items)
-    }
-}
-
-impl FontStyle {
-    /// What the font measures, as far as can be told from its size.
-    fn sizes(&self) -> FontSizes {
-        let sizes = FontSizes::assumed(self.size.0);
-        let line_height = match self.line_height {
-            LineHeight::Normal => sizes.line_height,
-            LineHeight::Number(number) => number * sizes.size,
-            LineHeight::Length(length) => length,
-        };
-        FontSizes {
-            line_height,
-            ..sizes
-        }
     }
 }
 

@@ -266,3 +266,95 @@ fn many_of_them_end() {
         );
     }
 }
+
+/// A box of 100 by 100 with one of some size in it.
+fn aligned(style: &str, size: &str) -> String {
+    format!(
+        "<body style='margin:0'><div style='position:relative;width:100px;height:100px;{style}'>
+         <div id=a style='position:absolute;{size}'><div style='width:20px;height:10px'>"
+    )
+}
+
+#[test]
+fn they_are_aligned_between_their_insets() {
+    let inset = "inset:10px 30px 20px 10px";
+    for (style, expected) in [
+        ("", "a: 10 10 60 70"),
+        ("justify-self:center", "a: 30 10 20 70"),
+        ("place-self:end", "a: 50 70 20 10"),
+        ("place-self:last baseline", "a: 50 70 20 10"),
+        ("place-self:start;margin:5px", "a: 15 15 20 10"),
+        ("justify-self:right;direction:rtl", "a: 50 10 20 70"),
+        ("justify-self:self-start;direction:rtl", "a: 50 10 20 70"),
+        ("align-self:stretch;aspect-ratio:1", "a: 10 10 70 70"),
+        ("align-self:center;aspect-ratio:2", "a: 10 30 60 30"),
+        // Margins that are `auto` win.
+        ("place-self:end;margin:auto", "a: 30 40 20 10"),
+        // With only one inset there is nothing to align in.
+        ("justify-self:center;right:auto", "a: 10 10 20 70"),
+    ] {
+        check(&aligned("", &format!("{inset};{style}")), &[expected]);
+    }
+}
+
+#[test]
+fn aligned_ones_that_are_too_large_stay_in_what_they_refer_to() {
+    for (around, style, expected) in [
+        ("", "width:80px;justify-self:center", "a: 15 0 80 10"),
+        ("", "width:95px;justify-self:center", "a: 5 0 95 10"),
+        ("", "width:120px;justify-self:end", "a: 0 0 120 10"),
+        ("", "width:120px;justify-self:unsafe end", "a: -30 0 120 10"),
+        (
+            "direction:rtl",
+            "width:120px;justify-self:end",
+            "a: -20 0 120 10",
+        ),
+        // What can be scrolled to is not limited.
+        (
+            "overflow:auto",
+            "width:120px;justify-self:start",
+            "a: 20 0 120 10",
+        ),
+    ] {
+        let html = aligned(around, &format!("inset:0 10px auto 20px;{style}"));
+        check(&html, &[expected]);
+    }
+}
+
+#[test]
+fn insets_that_leave_no_room_give_way() {
+    // The one where text ends does.
+    check(&aligned("", "inset:70px"), &["a: 70 70 0 0"]);
+    check(&aligned("direction:rtl", "inset:70px"), &["a: 30 70 0 0"]);
+    check(
+        &aligned("", "inset:70px;width:10px;height:10px;margin:auto"),
+        &["a: 70 65 10 10"],
+    );
+}
+
+#[test]
+fn without_insets_they_are_aligned_where_they_would_be() {
+    for (around, style, expected) in [
+        ("", "justify-self:center", "a: 40 0 20 10"),
+        ("justify-items:end", "", "a: 80 0 20 10"),
+        ("direction:rtl", "justify-self:end", "a: 0 0 20 10"),
+        // There is no height to align in.
+        ("", "align-self:center", "a: 0 -5 20 10"),
+        // In a line there is no width either.
+        (
+            "text-indent:30px",
+            "display:inline;justify-self:end",
+            "a: 10 0 20 10",
+        ),
+    ] {
+        check(&aligned(around, style), &[expected]);
+    }
+}
+
+#[test]
+fn stretch_is_what_the_margins_leave() {
+    check(
+        &aligned("", "top:10px;bottom:20px;height:stretch;margin:5px 0"),
+        &["a: 0 15 20 60"],
+    );
+}

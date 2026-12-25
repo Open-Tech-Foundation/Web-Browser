@@ -38,7 +38,7 @@ fn styles(document: &Document, css: &str) -> Option<HashMap<NodeId, Style>> {
         StyleSheet::new(css, Origin::Author),
     ];
     let rules = Rules::new(&sheets, &device);
-    style_all(document, &PageState::default(), &rules, 1_000_000).ok()
+    style_all(document, &PageState::default(), &rules, &FONTS, 1_000_000).ok()
 }
 
 /// Everything but the names of boxes, which can differ.

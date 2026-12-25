@@ -60,6 +60,15 @@ pub(crate) fn free_size(
     size(&free, natural, room, edges)
 }
 
+/// Its height with borders, as if its style said nothing of that. It follows from the width.
+fn free_height(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Length {
+    let room = Room {
+        decided_height: None,
+        ..room.clone()
+    };
+    free_size(source, natural, &room, edges, false).height
+}
+
 /// Its size with borders.
 fn size(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Size {
     let boxes = &source.style.boxes;
@@ -76,7 +85,19 @@ fn size(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Siz
     let is_own_ratio =
         natural.ratio.is_some() && ratio.is_some_and(|r| Some(r.ratio) == natural.ratio);
     // What is in it is as wide as it would be by itself.
-    let height_of = |size: &values::Size| sizes::height_of(size, boxes, room, edges);
+    // `min-content` and the like as a limit is the height that it would have without any.
+    let content = if sizes::depends_on_content(&boxes.min_height)
+        || sizes::depends_on_content(&boxes.max_height)
+    {
+        Some(free_height(source, natural, room, edges))
+    } else {
+        None
+    };
+    let height_of = |size: &values::Size| {
+        let is_limit = sizes::depends_on_content(size);
+        sizes::height_of(size, boxes, room, edges).or(content.filter(|_| is_limit))
+    };
+    let own = |size: &values::Size| sizes::height_of(size, boxes, room, edges);
     let limits_down = (
         height_of(&boxes.min_height)
             .unwrap_or(Length::ZERO)
@@ -90,9 +111,9 @@ fn size(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Siz
         if let Some(height) = room.decided_height {
             return Some(ratio.width(height, edges));
         }
-        let height = height_of(&boxes.height).unwrap_or(ratio.height(by_itself, edges));
+        let height = own(&boxes.height).unwrap_or(ratio.bare_height(by_itself, edges));
         let within = height.within(limits_down.0, limits_down.1);
-        let is_same = height_of(&boxes.height).is_none() && within == height;
+        let is_same = own(&boxes.height).is_none() && within == height;
         (!is_same).then(|| ratio.width(within, edges))
     });
     let fitting = with_height.unwrap_or(by_itself);
@@ -129,7 +150,7 @@ fn size(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Siz
         .or_else(|| width_of(&boxes.width).map(|width| limits.of_width(width)));
     let height = room
         .decided_height
-        .or_else(|| height_of(&boxes.height).map(|height| limits.of_height(height)));
+        .or_else(|| own(&boxes.height).map(|height| limits.of_height(height)));
     let default_height = Length::from_px(DEFAULT.1) + edges.down();
     let (width, height) = match (width, height) {
         (Some(width), Some(height)) => (width, height),
@@ -152,7 +173,7 @@ fn size(source: &LayoutBox, natural: Natural, room: &Room, edges: &Edges) -> Siz
             };
             let height = match ratio {
                 Some(ratio) if !is_own_ratio || own_width.is_none() || own_height.is_none() => {
-                    ratio.height(width, edges)
+                    ratio.bare_height(width, edges)
                 }
                 _ => own_height.unwrap_or(default_height),
             };
@@ -204,7 +225,12 @@ impl Limits {
             // Both are too large or too small: the one that is further off counts.
             (across, down) if across == down => {
                 let is_smaller = across == std::cmp::Ordering::Less;
-                let width_wins = (follow_width.0 <= follow_height.0) == is_smaller;
+                let other = ratio.width(within_height, edges);
+                let width_wins = if is_smaller {
+                    within_width <= other
+                } else {
+                    within_width >= other
+                };
                 if width_wins {
                     follow_width
                 } else {
@@ -217,7 +243,12 @@ impl Limits {
 }
 
 /// How wide it makes what is around it, with borders.
-pub(crate) fn widths(source: &LayoutBox, natural: Natural, edges: &Edges) -> Widths {
+pub(crate) fn widths(
+    source: &LayoutBox,
+    natural: Natural,
+    around_height: Option<Length>,
+    edges: &Edges,
+) -> Widths {
     let is_percent = |size: &values::Size| match size {
         values::Size::Length(length) => length.has_percent(),
         values::Size::Stretch => true,
@@ -236,7 +267,11 @@ pub(crate) fn widths(source: &LayoutBox, natural: Natural, edges: &Edges) -> Wid
             boxes.max_width = values::Size::None;
         }
     }
-    let most = size(&free, natural, &Room::default(), edges).width;
+    let room = Room {
+        around_height,
+        ..Room::default()
+    };
+    let most = size(&free, natural, &room, edges).width;
     // One that shrinks with what is around it does not hold that open.
     let least = match &boxes.min_width {
         _ if !shrinks => most,

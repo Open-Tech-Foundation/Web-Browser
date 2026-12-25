@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use otf_browser_style::BoxStyle;
-use otf_browser_style::values::{self, AutoLength, Position};
+use otf_browser_style::values::{self, AlignTo, Alignment, AutoLength, Overflowing, Position};
 
 use crate::block::Inner;
 use crate::boxes::{Content, LayoutBox};
@@ -24,6 +24,61 @@ pub(crate) enum Anchor {
     Center,
     /// The right or bottom edge.
     End,
+}
+
+/// CSS Box Alignment 3 §6.1 and §6.2: which part of an absolutely positioned box is put
+/// where the same part of its room is. `None` if its style leaves that to the insets.
+fn anchor(to: AlignTo, is_rtl: bool, is_own_rtl: bool) -> Option<Anchor> {
+    let is_end = match to {
+        AlignTo::Auto
+        | AlignTo::Normal
+        | AlignTo::Stretch
+        | AlignTo::SpaceBetween
+        | AlignTo::SpaceAround
+        | AlignTo::SpaceEvenly => return None,
+        AlignTo::Center => return Some(Anchor::Center),
+        AlignTo::Start | AlignTo::FlowStart | AlignTo::Baseline => is_rtl,
+        AlignTo::End | AlignTo::FlowEnd | AlignTo::LastBaseline => !is_rtl,
+        AlignTo::SelfStart => is_own_rtl,
+        AlignTo::SelfEnd => !is_own_rtl,
+        AlignTo::Left => false,
+        AlignTo::Right => true,
+    };
+    Some(if is_end { Anchor::End } else { Anchor::Start })
+}
+
+/// Where a box in a block would be without a `position`: which parts of it are at which
+/// place. `across` is from where to where it could be, and `y` is its top.
+pub(crate) fn static_place(
+    cx: &Cx<'_>,
+    child: &LayoutBox,
+    across: (Length, Length),
+    y: Length,
+    is_rtl: bool,
+) -> (Point, (Anchor, Anchor)) {
+    let flex = &child.style.flex;
+    // `auto` is what the element around it says. Blocks that were only needed for lines
+    // are none.
+    let mut around = child.parent.and_then(|id| cx.boxes.get(id));
+    if let Some(block) = around.filter(|block| block.node.is_none() && !block.is_page) {
+        around = block.parent.and_then(|id| cx.boxes.get(id));
+    }
+    let or_around = |own: Alignment, of: fn(&LayoutBox) -> Alignment| match own.to {
+        AlignTo::Auto => around.map_or(own, of).to,
+        to => to,
+    };
+    let justify = or_around(flex.justify_self, |around| around.style.flex.justify_items);
+    let align = or_around(flex.align_self, |around| around.style.flex.align_items);
+    let start = if is_rtl { Anchor::End } else { Anchor::Start };
+    let part = anchor(justify, is_rtl, child.is_rtl()).unwrap_or(start);
+    let (left, right) = across;
+    let x = match part {
+        Anchor::Start => left,
+        Anchor::Center => left + (right - left).half(),
+        Anchor::End => right,
+    };
+    let down = anchor(align, false, false).unwrap_or(Anchor::Start);
+    (Point { x, y }, (part, down))
 }
 
 /// An absolutely positioned box that has no place yet.
@@ -182,6 +237,8 @@ struct Around {
     at: Point,
     size: Size,
     is_rtl: bool,
+    /// Whether what sticks out of it can be scrolled to, across and down.
+    scrolls: (bool, bool),
 }
 
 /// Lays out the boxes that waited for a box, and tells how far what is in it reaches.
@@ -259,6 +316,10 @@ async fn settle(
             height: fragment.size.height - fragment.border.down(),
         },
         is_rtl: source.is_rtl(),
+        scrolls: (
+            is_window || sizes::scrolls(source.style.boxes.overflow_x),
+            is_window || sizes::scrolls(source.style.boxes.overflow_y),
+        ),
     };
     // Blocks that were only needed for lines do not count.
     let holds_inlines = source.node.is_some() || source.is_page;
@@ -283,6 +344,10 @@ async fn settle(
                     ..Around::default()
                 })
             }
+            None if waiting.is_fixed && is_window => Around {
+                scrolls: (false, false),
+                ..own
+            },
             None if is_window || is_own && !waiting.is_fixed => own,
             _ => {
                 still.push(waiting);
@@ -322,6 +387,7 @@ fn inlines(cx: &Cx<'_>, fragment: &Fragment) -> HashMap<BoxId, Around> {
             },
             size: Size::default(),
             is_rtl,
+            scrolls: (false, false),
         });
         // Until all are found, the corner is where it begins, on the right perhaps.
         let end = if is_rtl { left } else { right };
@@ -396,13 +462,58 @@ impl Line {
         }
     }
 
+    /// CSS Positioned Layout 3 §3.5.2: if there is less than no room between them, the one
+    /// where text ends gives way.
+    fn give_way(&mut self, ends_at_start: bool) {
+        if let (Some(start), Some(end)) = (&mut self.start, &mut self.end)
+            && *start + *end > self.all
+        {
+            if ends_at_start {
+                *start = self.all - *end;
+            } else {
+                *end = self.all - *start;
+            }
+        }
+    }
+
     /// The room between them.
     fn room(&self) -> Length {
         if let Some(middle) = self.middle {
             let half = middle.min(self.all - middle);
-            return half + half;
+            return (half + half).or_zero();
         }
-        self.all - self.start.unwrap_or_default() - self.end.unwrap_or_default()
+        (self.all - self.start.unwrap_or_default() - self.end.unwrap_or_default()).or_zero()
+    }
+
+    /// CSS Box Alignment 3 §4.4.1.2: puts a part of a box, margins included, at the same
+    /// part of the room between the insets. If there is too little room it goes on over
+    /// them, but not out of what it refers to as long as that is large enough.
+    fn align(
+        &mut self,
+        size: Length,
+        part: Anchor,
+        overflowing: Overflowing,
+        (scrolls, is_backward): (bool, bool),
+    ) {
+        let (room, start) = (self.room(), self.start.unwrap_or_default());
+        let mut at = match part {
+            Anchor::Start => start,
+            Anchor::Center => start + (room - size).half(),
+            Anchor::End => start + room - size,
+        };
+        if overflowing != Overflowing::Unsafe && size > room {
+            let first = start.min(Length::ZERO);
+            let last = (start + room).max(self.all) - size;
+            at = match (scrolls, is_backward) {
+                // There is no end to what can be scrolled to.
+                (true, false) => at.max(first),
+                (true, true) => at.min(last),
+                (false, false) => at.min(last).max(first),
+                (false, true) => at.max(first).min(last),
+            };
+        }
+        self.start = Some(at);
+        self.end = None;
     }
 }
 
@@ -422,19 +533,35 @@ async fn lay_out(
     let (part_across, part_down) = waiting.part;
     across.stay(waiting.at.x - around.at.x, part_across);
     down.stay(waiting.at.y - around.at.y, part_down);
+    across.give_way(around.is_rtl);
+    down.give_way(false);
+
+    let (justify, align) = (child.style.flex.justify_self, child.style.flex.align_self);
+    let to_across = anchor(justify.to, around.is_rtl, child.is_rtl()).filter(|_| !across.is_open());
+    let to_down = anchor(align.to, false, false).filter(|_| !down.is_open());
+    let stretches = |to: AlignTo, line: &Line| to == AlignTo::Stretch && !line.is_open();
 
     let edges = Edges::new(child, width);
     let mut room = Room {
         width: across.room() - margin.across(),
         around_width: width,
         around_height: Some(height),
-        fits: across.is_open(),
+        fill_height: Some(down.room() - margin.down()),
+        fits: across.is_open() || to_across.is_some(),
         ..Room::default()
     };
     let is_replaced = matches!(child.content, Content::Replaced(_));
-    if !is_replaced && !down.is_open() && matches!(boxes.height, values::Size::Auto) {
+    if matches!(boxes.height, values::Size::Auto) {
         let fill = down.room() - margin.down();
-        room.decided_height = sizes::stretched(boxes, &room, &edges, fill);
+        if stretches(align.to, &down) {
+            room.decided_height = Some(sizes::filling_down(boxes, &room, &edges, fill));
+        } else if !is_replaced && !down.is_open() && to_down.is_none() {
+            room.decided_height = sizes::stretched(boxes, &room, &edges, fill);
+        }
+    }
+    if matches!(boxes.width, values::Size::Auto) && stretches(justify.to, &across) {
+        let width = sizes::filling(cx, waiting.id, child, &room, &edges).await;
+        room.decided_width = Some(width);
     }
     let answer = engine::lay_out(cx, waiting.id, room).await;
     let size = answer.fragment.size;
@@ -457,9 +584,19 @@ async fn lay_out(
             }
             (true, false) => margin.left = rest,
             (false, true) => margin.right = rest,
-            // One of the insets gives way.
             (false, false) => {
-                if around.is_rtl {
+                let start = if around.is_rtl {
+                    Anchor::End
+                } else {
+                    Anchor::Start
+                };
+                let part = to_across.or(stretches(justify.to, &across).then_some(start));
+                if let Some(part) = part {
+                    let all = size.width + margin.across();
+                    let ways = (around.scrolls.0, around.is_rtl);
+                    across.align(all, part, justify.overflowing, ways);
+                } else if around.is_rtl {
+                    // One of the insets gives way.
                     across.start = None;
                 }
             }
@@ -474,7 +611,13 @@ async fn lay_out(
             }
             (true, false) => margin.top = rest,
             (false, true) => margin.bottom = rest,
-            (false, false) => {}
+            (false, false) => {
+                let part = to_down.or(stretches(align.to, &down).then_some(Anchor::Start));
+                if let Some(part) = part {
+                    let all = size.height + margin.down();
+                    down.align(all, part, align.overflowing, (around.scrolls.1, false));
+                }
+            }
         }
     }
     let place = |line: &Line, before: Length, after: Length, size: Length| match line.start {

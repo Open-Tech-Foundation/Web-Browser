@@ -28,7 +28,7 @@ use otf_browser_dom::{Document, NodeId};
 use otf_browser_html::{LimitReached, Options, Parser};
 use otf_browser_layout::Special;
 use otf_browser_style::values::{Display, Overflow};
-use otf_browser_style::{Cascade, Page, PageState, Rules, Style, WorkLimit};
+use otf_browser_style::{Cascade, FontStyle, Page, PageState, Rules, Style, WorkLimit};
 
 /// How many nodes a document may have, those not in the tree included.
 pub const MAX_NODES: usize = 1_000_000;
@@ -56,10 +56,12 @@ pub fn style_all(
     document: &Document,
     state: &PageState,
     rules: &Rules<'_>,
+    fonts: &Fonts,
     work: u64,
 ) -> Result<HashMap<NodeId, Style>, WorkLimit> {
     let page = Page::new(document, state);
-    let mut cascade = Cascade::new(rules, work);
+    let measure = |font: &FontStyle| fonts.sizes(font);
+    let mut cascade = Cascade::new(rules, work).with_fonts(&measure);
     let mut styles: HashMap<NodeId, Style> = HashMap::new();
     for (node, _) in document.descendants(document.root()) {
         if let Some(element) = page.element(node) {

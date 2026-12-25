@@ -739,11 +739,11 @@ impl Text<'_> {
                 } else {
                     line.x + before
                 };
-                (x, top)
+                ((x, x), top)
             } else {
                 // A block would go below what is before it in the line.
                 let y = if byte > at { top + line.height } else { top };
-                (if is_rtl { inner.width } else { Length::ZERO }, y)
+                ((Length::ZERO, inner.width), y)
             };
             flow.wait_at(cx, id, child, place, inner);
         }
@@ -840,8 +840,14 @@ impl Text<'_> {
     }
 }
 
-/// How wide the lines in a box are. Percentages are of nothing yet.
-pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Lines) -> Widths {
+/// How wide the lines in a box are. Percentages are of nothing yet, but for those of the
+/// height, if that is known.
+pub(crate) async fn widths<'a>(
+    cx: &Cx<'a>,
+    source: &'a LayoutBox,
+    lines: &'a Lines,
+    height: Option<Length>,
+) -> Widths {
     let direction = source.style.direction.direction;
     let mut objects: [Vec<Object>; 2] = <_>::default();
     let mut floats: Vec<(Widths, &LayoutBox)> = Vec::new();
@@ -852,7 +858,7 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
         };
         match item {
             Item::Atom { .. } => {
-                let widths = widths_outside(cx, id, child).await;
+                let widths = widths_outside(cx, id, child, height).await;
                 for (list, width) in objects.iter_mut().zip([widths.least, widths.most]) {
                     list.push(Object {
                         fragment: None,
@@ -867,7 +873,7 @@ pub(crate) async fn widths<'a>(cx: &Cx<'a>, source: &'a LayoutBox, lines: &'a Li
                 }
             }
             Item::Apart(_) if !child.is_positioned() => {
-                floats.push((widths_outside(cx, id, child).await, child));
+                floats.push((widths_outside(cx, id, child, height).await, child));
             }
             _ => {}
         }

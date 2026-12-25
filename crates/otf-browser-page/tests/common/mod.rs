@@ -73,7 +73,14 @@ pub fn styles(document: &Document) -> HashMap<NodeId, Style> {
         StyleSheet::new(&css, Origin::Author),
     ];
     let rules = Rules::new(&sheets, &device);
-    style_all(document, &PageState::default(), &rules, 1_000_000_000).expect("within the budget")
+    style_all(
+        document,
+        &PageState::default(),
+        &rules,
+        fonts(),
+        1_000_000_000,
+    )
+    .expect("within the budget")
 }
 
 /// An image has the size in its `data-size`, `-` being none.

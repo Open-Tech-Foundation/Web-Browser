@@ -323,7 +323,8 @@ fn a_flexbox_is_as_wide_as_its_items() {
     };
     check(&flex(""), &["o: 0 0 75 0"]);
     check(&flex("flex-direction:column"), &["o: 0 0 30 45"]);
-    check(&flex("width:min-content;flex-wrap:wrap"), &["o: 0 0 30 5"]);
+    // The second cannot shrink, so that it needs its `flex-basis`.
+    check(&flex("width:min-content;flex-wrap:wrap"), &["o: 0 0 40 5"]);
     // In a line of text it stands on its first line.
     check(
         "<img data-size='1 30'><div id=o style='display:inline-flex;flex-direction:column'>
@@ -364,4 +365,77 @@ fn flexboxes_inside_each_other_do_not_take_long() {
         let result = lay_out(&html, 20_000);
         assert!(result.is_ok(), "{style}");
     }
+}
+
+#[test]
+fn items_need_what_their_style_says_but_no_less_than_their_content() {
+    let row = |flex: &str, item: &str| {
+        format!(
+            "<div style='width:0'><div id=o style='float:left;display:flex;{flex}'>
+             <div style='{item}'><div style='width:50px'></div></div></div>"
+        )
+    };
+    for (flex, item, expected) in [
+        ("", "width:80px", "o: 0 0 80 0"),
+        ("", "width:20px", "o: 0 0 20 0"),
+        // It cannot grow, or shrink, from there.
+        ("", "flex:0 1 30px;min-width:0", "o: 0 0 30 0"),
+        ("", "flex:0 0 90px", "o: 0 0 90 0"),
+        (
+            "flex-wrap:wrap",
+            "flex:0 1 70px;width:60px;min-width:0",
+            "o: 0 0 60 0",
+        ),
+        ("", "flex:1 1 0;max-width:40px", "o: 0 0 40 0"),
+    ] {
+        check(&row(flex, item), &[expected]);
+    }
+}
+
+#[test]
+fn a_column_is_as_wide_as_its_lines() {
+    check(
+        "<div id=o style='float:left;display:flex;flex-flow:column wrap;height:50px;gap:5px'>
+         <div id=a style='width:30px;height:30px'></div>
+         <div id=b style='width:20px;height:30px'></div>
+         <div id=c style='width:40px;height:10px'></div></div>",
+        &[
+            "o: 0 0 75 50",
+            "a: 0 0 30 30",
+            "b: 35 0 20 30",
+            "c: 35 35 40 10",
+        ],
+    );
+}
+
+#[test]
+fn stretch_is_as_high_as_the_line() {
+    check(
+        "<div style='display:flex;flex-wrap:wrap;width:100px'>
+         <div style='width:10px;height:40px'></div>
+         <div id=a style='width:10px;height:stretch;margin:5px 0'></div>
+         <div id=b style='width:10px;height:10px;min-height:stretch'></div></div>",
+        &["a: 10 5 10 30", "b: 20 0 10 40"],
+    );
+}
+
+#[test]
+fn the_baseline_is_that_of_the_item_where_text_begins() {
+    // The second item has the baseline, and the flexbox stands on that of the first line.
+    let html = |style: &str| {
+        format!(
+            "<img data-size='1 50'><div style='display:inline-flex;width:20px;{style}'>
+             <div id=a style='width:20px;height:10px'></div>
+             <div id=b style='width:20px;height:30px'></div></div>"
+        )
+    };
+    check(&html("flex-wrap:wrap"), &["a: 1 40 20 10", "b: 1 50 20 30"]);
+    check(
+        &html("flex-wrap:wrap-reverse"),
+        &["b: 1 20 20 30", "a: 1 50 20 10"],
+    );
+    check(
+        &html("flex-direction:column-reverse"),
+        &["b: 1 20 20 30", "a: 1 50 20 10"],
+    );
 }

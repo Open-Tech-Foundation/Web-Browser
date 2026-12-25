@@ -8,12 +8,12 @@
 //! at the width it gets, and once more if it is stretched. Those answers are kept, so
 //! flexboxes inside each other do not multiply that.
 
-use otf_browser_style::FlexStyle;
 use otf_browser_style::values::{
     AlignTo, Alignment, AutoLength, FlexDirection, FlexWrap, Gap, Overflowing, Size as Wanted,
 };
+use otf_browser_style::{BoxStyle, FlexStyle};
 
-use crate::block::Inner;
+use crate::block::{Inner, seen};
 use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Room, Widths};
 use crate::positioned::{self, Anchor, Waiting};
@@ -65,6 +65,15 @@ impl Axes {
             is_wrap_reverse,
             cross_flips: is_wrap_reverse != (!is_row && is_rtl),
         }
+    }
+
+    /// Whether what sticks out in the main direction can be scrolled to.
+    fn scrolls(self, boxes: &BoxStyle) -> bool {
+        sizes::scrolls(if self.is_row {
+            boxes.overflow_x
+        } else {
+            boxes.overflow_y
+        })
     }
 
     fn cross(self, size: Size) -> Length {
@@ -252,6 +261,10 @@ struct Item<'a> {
     start: Start,
     /// Whether it is as large as its line in the cross direction.
     stretches: bool,
+    /// Whether it is that, or something in its style is: `stretch` stands for that size.
+    fills: bool,
+    /// Its width, if that is known without laying it out.
+    decided_width: Option<Length>,
     /// The size to start from.
     base: Length,
     least: Length,
@@ -274,7 +287,10 @@ impl Item<'_> {
 
     fn size(&self) -> Size {
         let fragment = self.answer.as_ref().map(|answer| answer.fragment.size);
-        fragment.unwrap_or_default()
+        fragment.unwrap_or(Size {
+            width: self.decided_width.unwrap_or_default(),
+            height: self.main,
+        })
     }
 
     /// Whether one of its margins in the cross direction is `auto`.
@@ -333,16 +349,22 @@ impl Setting<'_> {
     }
 
     /// Works out the size that an item starts from, and its limits: §9.2 and §4.5.
-    async fn item<'a>(&self, cx: &Cx<'a>, (id, child): Child<'a>) -> Item<'a> {
+    /// `decided_width` is only for a column.
+    async fn item<'a>(
+        &self,
+        cx: &Cx<'a>,
+        (id, child): Child<'a>,
+        decided_width: Option<Length>,
+    ) -> Item<'a> {
         let axes = self.axes;
         let boxes = &child.style.boxes;
         let edges = Edges::new(child, self.width);
         let margin = margins(boxes, self.width);
         let (place, start) = align(self.source, child, axes);
-        let cross_size = if axes.is_row {
-            &boxes.height
+        let cross_sizes = if axes.is_row {
+            [&boxes.height, &boxes.min_height, &boxes.max_height]
         } else {
-            &boxes.width
+            [&boxes.width, &boxes.min_width, &boxes.max_width]
         };
         let flex = &child.style.flex;
         let mut item = Item {
@@ -352,6 +374,8 @@ impl Setting<'_> {
             place,
             start,
             stretches: false,
+            fills: false,
+            decided_width,
             base: Length::ZERO,
             least: Length::ZERO,
             most: Length::MAX,
@@ -361,8 +385,10 @@ impl Setting<'_> {
             off: Length::ZERO,
             answer: None,
         };
-        item.stretches =
-            place == Place::Stretch && *cross_size == Wanted::Auto && !item.has_auto_cross(axes);
+        item.stretches = place == Place::Stretch
+            && *cross_sizes[0] == Wanted::Auto
+            && !item.has_auto_cross(axes);
+        item.fills = item.stretches || cross_sizes.contains(&&Wanted::Stretch);
         let basis = match &flex.basis {
             Wanted::Auto if axes.is_row => &boxes.width,
             Wanted::Auto => &boxes.height,
@@ -385,7 +411,7 @@ impl Setting<'_> {
         item.least = match sizes.least {
             Some(least) => least,
             // A percentage of a height that is not known is no limit.
-            None if sizes::scrolls(boxes) || !sizes.is_automatic => edges,
+            None if axes.scrolls(boxes) || !sizes.is_automatic => edges,
             None => {
                 let is_replaced = matches!(child.content, Content::Replaced(_));
                 let content = match sizes.from_ratio {
@@ -425,7 +451,8 @@ impl Setting<'_> {
             least = size.width;
             content = Widths { least, most: least };
         } else {
-            let inside = engine::widths(cx, item.id).await;
+            let height = sizes::height_inside(item.source, &room, edges);
+            let inside = engine::widths(cx, item.id, height).await;
             ratio = Ratio::new(boxes);
             content = sizes::with_ratio(inside, boxes, &room, edges);
             let (from, to) = sizes::limits_from_height(boxes, &room, edges);
@@ -459,7 +486,9 @@ impl Setting<'_> {
     ) -> MainSizes {
         let boxes = &item.source.style.boxes;
         let mut room = self.room(item.margin);
-        if item.stretches && !self.axes.wraps {
+        if item.decided_width.is_some() {
+            room.decided_width = item.decided_width;
+        } else if item.stretches && !self.axes.wraps {
             room.decided_width = Some(sizes::filling(cx, item.id, item.source, &room, edges).await);
         }
         let has_width = room.decided_width.is_some() || matches!(boxes.width, Wanted::Length(_));
@@ -503,19 +532,26 @@ impl Setting<'_> {
         let boxes = &item.source.style.boxes;
         let edges = Edges::new(item.source, self.width);
         let mut room = self.room(item.margin);
-        let line = line.filter(|_| item.stretches);
+        let line = line.filter(|_| item.fills);
         if self.axes.is_row {
             room.width = item.main;
             room.decided_width = Some(item.main);
-            room.decided_height = line
-                .map(|line| sizes::filling_down(boxes, &room, &edges, line - item.margin.down()));
+            if let Some(line) = line {
+                let fill = line - item.margin.down();
+                room.fill_height = Some(fill);
+                if item.stretches {
+                    room.decided_height = Some(sizes::filling_down(boxes, &room, &edges, fill));
+                }
+            }
         } else {
             room.decided_height = Some(item.main);
             room.is_open = !item.has_height;
             if let Some(line) = line {
                 room.width = line - item.margin.across();
-                let width = sizes::filling(cx, item.id, item.source, &room, &edges).await;
-                room.decided_width = Some(width);
+                if item.stretches {
+                    let width = sizes::filling(cx, item.id, item.source, &room, &edges).await;
+                    room.decided_width = Some(width);
+                }
             }
         }
         engine::lay_out(cx, item.id, room).await
@@ -661,6 +697,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         left: edges.left(),
         width: (width - edges.across()).or_zero(),
         height: known.filter(|_| !room.is_open),
+        keeps_margins: (true, true),
         direction: source.style.direction.direction,
     };
     let (gap, line_gap) = gaps(&source.style.flex, axes, inner.width, inner.height);
@@ -669,18 +706,20 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         axes,
         width: inner.width,
         height: inner.height,
-        line_height: inner.height.filter(|_| axes.is_row && !axes.wraps),
+        line_height: inner
+            .height
+            .filter(|_| axes.is_row && !axes.wraps && !height.needs_content()),
     };
 
     let (children, positioned) = items_of(cx, source);
     let mut items = Vec::with_capacity(children.len());
     for child in children {
-        items.push(setting.item(cx, child).await);
+        items.push(setting.item(cx, child, None).await);
     }
     let breaks_at = match (axes.wraps, axes.is_row) {
         (false, _) => Length::MAX,
         (true, true) => inner.width,
-        (true, false) => height_for(Length::MAX),
+        (true, false) => (height.for_lines() - edges.down()).or_zero(),
     };
     let mut lines = lines_of(&items, axes, breaks_at, gap);
     let longest = lines.iter().map(|line| {
@@ -760,14 +799,15 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let mut waiting = Vec::new();
     let mut end = edges.top();
     let (justify_place, justify_start) = justify(source, axes);
-    let mut baselines: Option<(Length, Length)> = None;
+    // The first and last one of each line, and then of each item in one.
+    let mut baselines: Vec<(Length, Length)> = Vec::with_capacity(lines.len());
     for line in &lines {
         let Some(items) = items.get_mut(line.items.clone()) else {
             continue;
         };
         // Those that are as large as their line may only know that size now.
         if axes.wraps || axes.is_row && setting.line_height.is_none() {
-            for item in items.iter_mut().filter(|item| item.stretches) {
+            for item in items.iter_mut().filter(|item| item.fills) {
                 item.answer = Some(setting.lay_out(cx, item, Some(line.size)).await);
             }
         }
@@ -781,7 +821,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         } else {
             (Length::ZERO, Length::ZERO)
         };
-        let mut line_baselines: Option<(Length, Length)> = None;
+        let mut own_baselines = Vec::with_capacity(items.len());
         let (mut shared_first, mut shared_last) = (None, None);
         for item in &mut *items {
             let size = item.size();
@@ -813,9 +853,11 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
             let Some(answer) = item.answer.take() else {
                 continue;
             };
+            let has_own = answer.fragment.baselines.is_some();
             let own = (answer.fragment.baselines).unwrap_or((size.height, size.height));
             let own = (place.y + own.0, place.y + own.1);
-            line_baselines = Some((line_baselines.map_or(own.0, |all| all.0), own.1));
+            // In a column only the item at the edge counts, whatever is in it.
+            own_baselines.push((has_own || !axes.is_row, own));
             match item.place {
                 Place::Baseline => shared_first = shared_first.or(Some(own.0)),
                 Place::LastBaseline => shared_last = shared_last.or(Some(own.1)),
@@ -838,14 +880,26 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         if !axes.is_row {
             (shared_first, shared_last) = (None, None);
         }
-        if let Some((first, last)) = line_baselines {
-            let first = shared_first.or(shared_last).unwrap_or(first);
-            let last = shared_last.or(shared_first).unwrap_or(last);
-            baselines = Some((baselines.map_or(first, |all| all.0), last));
+        // §8.5: the item where text begins counts, or ends.
+        if axes.is_reverse {
+            own_baselines.reverse();
+        }
+        let mut with_own = own_baselines.iter().filter(|(has_own, _)| *has_own);
+        let first = with_own.clone().next().or(own_baselines.first());
+        let last = with_own.next_back().or(own_baselines.last());
+        if let (Some((_, (first, _))), Some((_, (_, last)))) = (first, last) {
+            baselines.push((
+                shared_first.or(shared_last).unwrap_or(*first),
+                shared_last.or(shared_first).unwrap_or(*last),
+            ));
         }
         cross_at += line.size + line_gap + between_lines;
     }
-    fragment.baselines = baselines;
+    if axes.is_wrap_reverse {
+        baselines.reverse();
+    }
+    let baselines = baselines.first().zip(baselines.last());
+    let baselines = baselines.map(|((first, _), (_, last))| (*first, *last));
 
     // §4.1: the others are where they would be as the only item.
     let size = if axes.is_row {
@@ -886,6 +940,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     }
     let content = if axes.is_row { taken(&lines) } else { longest };
     fragment.size.height = size.height + edges.down();
+    fragment.baselines = seen(source, baselines, fragment.size.height);
     fragment.border = edges.border;
     fragment.padding = edges.padding;
     let follows = Sides {
@@ -1075,101 +1130,171 @@ fn part_at(place: Place, flips: bool) -> Anchor {
     }
 }
 
-/// §9.9.3: how much width an item needs in a row, with its margins.
-///
-/// That is what any block needs, unless it cannot shrink or grow to that from its
-/// `flex-basis`. Like in other browsers, a basis that depends on the content does not count,
-/// and neither does any of them for the least width of a flexbox that can wrap.
-async fn contribution(cx: &Cx<'_>, id: BoxId, child: &LayoutBox, axes: Axes) -> Widths {
+/// §9.9.3: how much width an item needs in a row, with its margins. `height` is that of
+/// the content of the flexbox, if it is known.
+async fn contribution(
+    cx: &Cx<'_>,
+    source: &LayoutBox,
+    (id, child): Child<'_>,
+    axes: Axes,
+    height: Option<Length>,
+) -> Widths {
     let (boxes, flex) = (&child.style.boxes, &child.style.flex);
-    let plain = sizes::widths_outside(cx, id, child).await;
     let edges = Edges::new(child, Length::ZERO);
-    let room = Room::default();
-    let content = if let Content::Replaced(natural) = child.content {
-        let width = replaced::free_size(child, natural, &room, &edges, true).width;
-        Widths {
-            least: width,
-            most: width,
-        }
-    } else {
-        sizes::with_ratio(engine::widths(cx, id).await, boxes, &room, &edges)
+    let margin = margins(boxes, Length::ZERO);
+    let mut room = Room {
+        around_height: height,
+        ..Room::default()
     };
-    // Percentages are of nothing yet, so that they do not count.
-    let read = |size: &Wanted| match size {
+    // The only line is as high as the flexbox, and so is what is stretched in it.
+    if let Some(height) = height.filter(|_| !axes.wraps)
+        && align(source, child, axes).0 == Place::Stretch
+        && boxes.height == Wanted::Auto
+        && !is_auto(&boxes.margin_top)
+        && !is_auto(&boxes.margin_bottom)
+    {
+        let fill = height - margin.down();
+        room.decided_height = Some(sizes::filling_down(boxes, &room, &edges, fill));
+    }
+    // Percentages of the width are of nothing yet, so that they do not count.
+    let read = |size: &Wanted, content: Widths| match size {
         Wanted::Length(length) if length.has_percent() => None,
         Wanted::FitContentIn(length) if length.has_percent() => None,
         Wanted::Stretch => None,
         size => sizes::width_of(size, content, boxes, &room, &edges),
     };
+    let (content, wanted);
+    if let Content::Replaced(natural) = child.content {
+        let width = replaced::free_size(child, natural, &room, &edges, true).width;
+        content = Widths {
+            least: width,
+            most: width,
+        };
+        wanted = replaced::widths(child, natural, height, &edges);
+    } else {
+        let inside = sizes::height_inside(child, &room, &edges);
+        let inside = engine::widths(cx, id, inside).await;
+        content = sizes::with_ratio(inside, boxes, &room, &edges);
+        let own = read(&boxes.width, content).unwrap_or(Length::ZERO);
+        wanted = Widths {
+            least: content.least.max(own),
+            most: content.most.max(own),
+        };
+    }
+    let own = read(&boxes.width, content);
     let base = match &flex.basis {
-        Wanted::Auto => read(&boxes.width),
-        basis => read(basis),
+        Wanted::Auto => own,
+        basis => read(basis, content),
     };
-    let Some(base) = base else {
-        return plain;
-    };
-    let most = read(&boxes.max_width).unwrap_or(Length::MAX);
-    let margin = margins(boxes, Length::ZERO).across();
-    let limited = |plain: Length| {
-        let mut size = plain - margin;
-        let least = read(&boxes.min_width).unwrap_or_else(|| {
-            if sizes::scrolls(boxes) || boxes.min_width != Wanted::Auto {
-                edges.across()
-            } else {
-                content.least.min(size)
-            }
-        });
-        if flex.grow.0 == 0.0 && !axes.wraps {
+    let base = base.unwrap_or(content.most);
+    let most = read(&boxes.max_width, content).unwrap_or(Length::MAX);
+    let least = read(&boxes.min_width, content).unwrap_or_else(|| {
+        if axes.scrolls(boxes) || boxes.min_width != Wanted::Auto {
+            edges.across()
+        } else {
+            content.least.min(own.unwrap_or(Length::MAX)).min(most)
+        }
+    });
+    let limited = |mut size: Length| {
+        if flex.grow.0 == 0.0 {
             size = size.min(base);
         }
         if flex.shrink.0 == 0.0 {
             size = size.max(base);
         }
-        size.within(least, most).max(edges.across()) + margin
+        size.within(least, most).max(edges.across()) + margin.across()
     };
     Widths {
-        least: if axes.wraps {
-            plain.least
-        } else {
-            limited(plain.least)
-        },
-        most: limited(plain.most),
+        least: limited(wanted.least),
+        most: limited(wanted.most),
     }
 }
 
-/// How wide the items are, without the padding and borders of the flexbox: §9.9.1.
-pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId) -> Widths {
+/// §9.9.2: how wide the lines of a column are together. `height` is that of its content, if
+/// it is known.
+async fn column_widths<'a>(
+    cx: &Cx<'a>,
+    source: &'a LayoutBox,
+    axes: Axes,
+    children: Vec<Child<'a>>,
+    height: Option<Length>,
+) -> Widths {
+    let mut all = Widths::default();
+    let mut widths = Vec::with_capacity(children.len());
+    for (id, child) in &children {
+        let one = sizes::widths_outside(cx, *id, child, height).await;
+        all.least = all.least.max(one.least);
+        all.most = all.most.max(one.most);
+        widths.push(one.most);
+    }
+    let edges = Edges::new(source, Length::ZERO);
+    let boxes = &source.style.boxes;
+    let limit = || sizes::height_of(&boxes.max_height, boxes, &Room::default(), &edges);
+    let breaks_at = height.or_else(|| Some((limit()? - edges.down()).or_zero()));
+    let breaks_at = breaks_at.filter(|_| axes.wraps).unwrap_or(Length::MAX);
+    let is_baseline = |(_, child): &Child<'_>| {
+        matches!(
+            align(source, child, axes).0,
+            Place::Baseline | Place::LastBaseline
+        )
+    };
+    if breaks_at == Length::MAX && !children.iter().any(is_baseline) {
+        return all;
+    }
+    let (gap, line_gap) = gaps(&source.style.flex, axes, Length::ZERO, height);
+    let setting = Setting {
+        source,
+        axes,
+        width: Length::ZERO,
+        height,
+        line_height: None,
+    };
+    let mut items = Vec::with_capacity(children.len());
+    for ((id, child), width) in children.into_iter().zip(widths) {
+        let margin = margins(&child.style.boxes, Length::ZERO).across();
+        let width = (width - margin).or_zero();
+        items.push(setting.item(cx, (id, child), Some(width)).await);
+    }
+    let mut lines = lines_of(&items, axes, breaks_at, gap);
+    all.most = between(lines.len(), line_gap);
+    for line in &mut lines {
+        measure(
+            line,
+            items.get(line.items.clone()).unwrap_or_default(),
+            axes,
+        );
+        all.most += line.size;
+    }
+    all
+}
+
+/// How wide the items are, without the padding and borders of the flexbox: §9.9.1. `height`
+/// is that of its content, if it is known.
+pub(crate) async fn widths_inside(cx: &Cx<'_>, id: BoxId, height: Option<Length>) -> Widths {
     let mut all = Widths::default();
     let Some(source) = cx.boxes.get(id) else {
         return all;
     };
     let axes = Axes::new(source);
     let (items, _) = items_of(cx, source);
-    let (gap, _) = gaps(&source.style.flex, axes, Length::ZERO, None);
-    let gaps = between(items.len(), gap);
-    for (id, child) in items {
-        let Widths { least, most } = if axes.is_row {
-            contribution(cx, id, child, axes).await
-        } else {
-            sizes::widths_outside(cx, id, child).await
-        };
-        if axes.is_row {
+    if axes.is_row {
+        let (gap, _) = gaps(&source.style.flex, axes, Length::ZERO, height);
+        let gaps = between(items.len(), gap);
+        for item in items {
+            let Widths { least, most } = contribution(cx, source, item, axes, height).await;
             all.most += most;
             all.least = if axes.wraps {
                 all.least.max(least)
             } else {
                 all.least + least
             };
-        } else {
-            all.least = all.least.max(least);
-            all.most = all.most.max(most);
         }
-    }
-    if axes.is_row {
         all.most += gaps;
         if !axes.wraps {
             all.least += gaps;
         }
+    } else {
+        all = column_widths(cx, source, axes, items, height).await;
     }
     Widths {
         least: all.least.or_zero(),

@@ -350,3 +350,70 @@ fn many_floating_boxes_end() {
         );
     }
 }
+
+#[test]
+fn a_height_gives_what_is_in_it_a_width() {
+    // The image is as high as the box around it, and that is as wide as the image.
+    for style in [
+        "float:left",
+        "display:inline-block",
+        "position:absolute",
+        "width:min-content",
+    ] {
+        check(
+            &format!(
+                "<body style='margin:0;font-size:0'><div id=a style='height:40px;{style}'>
+                 <img id=b data-size='10 5' style='display:block;height:100%'></div>"
+            ),
+            &["a: 0 0 80 40", "b: 0 0 80 40"],
+        );
+    }
+}
+
+#[test]
+fn stretch_leaves_room_for_the_margins_that_stay() {
+    let html = |style: &str| {
+        format!(
+            "<body style='margin:0'><div style='height:100px;{style}'>
+             <div id=a style='height:stretch;margin:10px 0'></div></div>"
+        )
+    };
+    check(&html("display:flow-root"), &["a: 0 10 800 80"]);
+    check(&html("padding-top:1px"), &["a: 0 11 800 90"]);
+    check(&html(""), &["a: 0 10 800 100"]);
+}
+
+#[test]
+fn an_image_keeps_its_ratio_within_limits() {
+    let html = |style: &str| {
+        format!(
+            "<body style='margin:0'><img id=a data-size='10 10' style='display:block;
+             aspect-ratio:2;box-sizing:border-box;padding:20px 5px;{style}'>"
+        )
+    };
+    // It is not lower than its padding, and gets its width from that.
+    check(&html(""), &["a: 0 0 80 40"]);
+    check(&html("max-height:20px"), &["a: 0 0 80 40"]);
+    check(&html("max-width:55px"), &["a: 0 0 55 40"]);
+}
+
+#[test]
+fn units_follow_the_font() {
+    // `0` is 572 of 1000 units wide in Noto Sans, and `x` is 536 high.
+    check(
+        "<body style='margin:0;font:100px/1 x'><div id=a style='width:1ch;height:1ex'>",
+        &["a: 0 0 57.203125 53.59375"],
+    );
+}
+
+#[test]
+fn clipped_on_one_side_only() {
+    // `clip` stays beside `hidden`, and it lets the box be as narrow as its style says.
+    let laid = Laid::new(
+        "<body style='margin:0;font-size:0'><div style='display:flex;width:10px'>
+         <div id=a style='overflow:clip hidden'><img data-size='30 5'></div>
+         <div id=b style='overflow:hidden clip'><img data-size='30 5'></div>",
+    );
+    assert_eq!(laid.show("a"), "a: 0 0 30 5");
+    assert_eq!(laid.show("b"), "b: 30 0 0 5");
+}

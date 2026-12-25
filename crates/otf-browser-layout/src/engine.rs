@@ -32,6 +32,9 @@ pub(crate) struct Room {
     pub around_width: Length,
     /// The same for the height, if that is known before the box is laid out.
     pub around_height: Option<Length>,
+    /// The height with borders that `stretch` stands for, if that is not all of the one
+    /// around it but for the margins.
+    pub fill_height: Option<Length>,
     /// Its size, borders included, if that is already decided.
     pub decided_width: Option<Length>,
     pub decided_height: Option<Length>,
@@ -61,7 +64,8 @@ impl Room {
     fn is_same(&self, other: &Self, looked_from: Option<Length>) -> bool {
         let key = |room: &Self| {
             (
-                (room.width, room.around_width, room.around_height),
+                (room.width, room.around_width),
+                (room.around_height, room.fill_height),
                 (room.decided_width, room.decided_height, room.fits),
                 (room.is_open, room.ignores_height),
                 (room.is_rtl, room.margins, room.place, room.adjoins),
@@ -146,7 +150,8 @@ pub(crate) struct Widths {
 /// The answers of a box.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
-    widths: Option<Widths>,
+    /// For the height that is known of the content.
+    widths: Vec<(Option<Length>, Widths)>,
     /// The last one is the newest.
     answers: Vec<(Room, Answer)>,
     /// The last batch of changes in which they were thrown away.
@@ -348,6 +353,7 @@ pub(crate) fn lay_out<'c, 'a>(cx: &'c Cx<'a>, id: BoxId, mut room: Room) -> LayO
     // Questions that only differ in what does not matter have the same answer.
     if !cx.boxes.get(id).is_some_and(LayoutBox::uses_height_around) {
         room.around_height = None;
+        room.fill_height = None;
     }
     LayOut {
         cx,
@@ -394,11 +400,17 @@ impl Future for LayOut<'_, '_> {
     }
 }
 
-/// Asks how wide what is in a box is.
-pub(crate) fn widths<'c, 'a>(cx: &'c Cx<'a>, id: BoxId) -> AskWidths<'c, 'a> {
+/// Asks how wide what is in a box is. `height` is that of its content, if that is known
+/// before: percentages of it can count.
+pub(crate) fn widths<'c, 'a>(
+    cx: &'c Cx<'a>,
+    id: BoxId,
+    height: Option<Length>,
+) -> AskWidths<'c, 'a> {
     AskWidths {
         cx,
         id,
+        height,
         is_asked: false,
     }
 }
@@ -407,6 +419,7 @@ pub(crate) fn widths<'c, 'a>(cx: &'c Cx<'a>, id: BoxId) -> AskWidths<'c, 'a> {
 pub(crate) struct AskWidths<'c, 'a> {
     cx: &'c Cx<'a>,
     id: BoxId,
+    height: Option<Length>,
     is_asked: bool,
 }
 
@@ -414,18 +427,22 @@ impl Future for AskWidths<'_, '_> {
     type Output = Widths;
 
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Widths> {
-        let (cx, id) = (self.cx, self.id);
+        let (cx, id, height) = (self.cx, self.id, self.height);
         if self.is_asked {
             return cx.widths.take().map_or(Poll::Pending, Poll::Ready);
         }
         if !cx.count() {
             return Poll::Pending;
         }
-        if let Some(widths) = cx.kept(id, |kept| kept.widths).flatten() {
+        let kept = cx.kept(id, |kept| {
+            let mut all = kept.widths.iter();
+            all.find(|(of, _)| *of == height).map(|(_, widths)| *widths)
+        });
+        if let Some(widths) = kept.flatten() {
             return Poll::Ready(widths);
         }
         self.is_asked = true;
-        *cx.next.borrow_mut() = Some(Box::pin(work_out_widths(Rc::clone(cx), id)));
+        *cx.next.borrow_mut() = Some(Box::pin(work_out_widths(Rc::clone(cx), id, height)));
         Poll::Pending
     }
 }
@@ -450,12 +467,17 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
 }
 
 /// Works out what [`widths`] asks.
-async fn work_out_widths(cx: Cx<'_>, id: BoxId) {
+async fn work_out_widths(cx: Cx<'_>, id: BoxId, height: Option<Length>) {
     let widths = if cx.boxes.get(id).is_some_and(LayoutBox::is_flexbox) {
-        flex::widths_inside(&cx, id).await
+        flex::widths_inside(&cx, id, height).await
     } else {
-        sizes::widths_inside(&cx, id).await
+        sizes::widths_inside(&cx, id, height).await
     };
-    cx.kept(id, |kept| kept.widths = Some(widths));
+    cx.kept(id, |kept| {
+        if kept.widths.len() >= MAX_KEPT {
+            kept.widths.remove(0);
+        }
+        kept.widths.push((height, widths));
+    });
     cx.widths.set(Some(widths));
 }

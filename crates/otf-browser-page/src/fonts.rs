@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
+use otf_browser_css::FontSizes;
 use otf_browser_layout::Length;
 use otf_browser_layout::text::{
     Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextMeasure,
 };
-use otf_browser_style::Computed;
 use otf_browser_style::values::{
     self, Family, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode, WhiteSpaceCollapse,
 };
+use otf_browser_style::{Computed, FontStyle};
 use otf_fonts_core::{Font, Tag, Variations};
 use otf_fonts_layout as set;
 use otf_fonts_shape::{Direction, Feature, ShapeOptions, Shaper};
@@ -25,9 +26,39 @@ const NO_KERNING: &[Feature] = &[Feature::new(Tag::new(b"kern"), 0)];
 #[derive(Debug)]
 pub struct Fonts {
     /// What is used for whatever the others do not have.
-    stack: Vec<Shaper>,
-    /// Added ones, each followed by the whole `stack`.
-    named: Vec<(Box<str>, Vec<Shaper>)>,
+    all: Stack,
+    /// Added ones, each followed by all of those.
+    named: Vec<(Box<str>, Stack)>,
+}
+
+/// Fonts in the order in which they are tried for each letter.
+#[derive(Debug)]
+struct Stack {
+    shapers: Vec<Shaper>,
+    /// How wide `0` is in the first one, and `水` in the first that has it, for a size of 1.
+    zero: f64,
+    ideograph: f64,
+}
+
+impl Stack {
+    fn new(shapers: Vec<Shaper>) -> Self {
+        // Large, so that nothing is lost when it is divided again.
+        const SIZE: f32 = 1024.0;
+        let width = |shaper: &Shaper, letter: &str| {
+            let glyphs = shaper.shape(letter, &ShapeOptions::new(SIZE)).ok()?;
+            let width: f32 = glyphs.iter().map(|glyph| glyph.x_advance).sum();
+            Some(f64::from(width / SIZE))
+        };
+        let first = shapers.first().filter(|shaper| shaper.covers('0'));
+        let zero = first.and_then(|shaper| width(shaper, "0"));
+        let mut with_ideograph = shapers.iter().filter(|shaper| shaper.covers('水'));
+        let ideograph = with_ideograph.find_map(|shaper| width(shaper, "水"));
+        Self {
+            shapers,
+            zero: zero.unwrap_or(0.5),
+            ideograph: ideograph.unwrap_or(1.0),
+        }
+    }
 }
 
 impl Fonts {
@@ -40,7 +71,7 @@ impl Fonts {
             Shaper::new(&font, &Variations::new()).ok()
         });
         Self {
-            stack: stack.collect(),
+            all: Stack::new(stack.collect()),
             named: Vec::new(),
         }
     }
@@ -53,28 +84,48 @@ impl Fonts {
             .and_then(|font| Shaper::new(&font, &Variations::new()).ok());
         let is_font = shaper.is_some();
         if let Some(shaper) = shaper {
-            let stack = std::iter::once(shaper).chain(self.stack.iter().cloned());
-            self.named.push((name.into(), stack.collect()));
+            let stack = std::iter::once(shaper).chain(self.all.shapers.iter().cloned());
+            self.named.push((name.into(), Stack::new(stack.collect())));
         }
         is_font
     }
 
     /// The fonts for a style, in the order in which they are tried for each letter.
-    fn stack(&self, style: &Computed) -> &[Shaper] {
-        let named = style
-            .font
-            .families
-            .0
-            .iter()
-            .find_map(|family| match family {
-                Family::Named(name) => {
-                    let mut added = self.named.iter();
-                    let found = added.find(|(added, _)| added.eq_ignore_ascii_case(name));
-                    Some(found?.1.as_slice())
-                }
-                Family::Generic(_) => None,
-            });
-        named.unwrap_or(&self.stack)
+    fn stack(&self, font: &FontStyle) -> &Stack {
+        let named = font.families.0.iter().find_map(|family| match family {
+            Family::Named(name) => {
+                let mut added = self.named.iter();
+                let found = added.find(|(added, _)| added.eq_ignore_ascii_case(name));
+                Some(&found?.1)
+            }
+            Family::Generic(_) => None,
+        });
+        named.unwrap_or(&self.all)
+    }
+
+    /// The sizes of the first font of a style, for `ex`, `ch` and the like.
+    #[must_use]
+    pub fn sizes(&self, font: &FontStyle) -> FontSizes {
+        let stack = self.stack(font);
+        let size = font.size.0;
+        let assumed = FontSizes::assumed(size);
+        let metrics = stack.shapers.first();
+        let metrics = metrics.and_then(|shaper| shaper.font().metrics(font_size(font)).ok());
+        let or = |given: Option<f32>, other: f64| given.map_or(other, f64::from);
+        FontSizes {
+            size,
+            x_height: or(metrics.as_ref().and_then(|m| m.x_height), assumed.x_height),
+            cap_height: or(
+                metrics.as_ref().and_then(|m| m.cap_height),
+                assumed.cap_height,
+            ),
+            zero_width: size * stack.zero,
+            ideograph_width: size * stack.ideograph,
+            line_height: or(
+                metrics.as_ref().map(|m| m.line_height()),
+                assumed.line_height,
+            ),
+        }
     }
 
     fn style(&self, style: &Computed) -> set::Style<'_> {
@@ -97,7 +148,7 @@ impl Fonts {
             values::OverflowWrap::BreakWord => set::OverflowWrap::BreakWord,
             values::OverflowWrap::Anywhere => set::OverflowWrap::Anywhere,
         };
-        set::Style::new(self.stack(style), size)
+        set::Style::new(&self.stack(&style.font).shapers, size)
             .line_height(line_height(style))
             .letter_spacing(narrow(spacing))
             .word_spacing(narrow(style.text.word_spacing.resolve(f64::from(size))))
@@ -132,7 +183,11 @@ fn narrow(number: f64) -> f32 {
 }
 
 fn size(style: &Computed) -> f32 {
-    narrow(style.font.size.0).max(LEAST_SIZE)
+    font_size(&style.font)
+}
+
+fn font_size(font: &FontStyle) -> f32 {
+    narrow(font.size.0).max(LEAST_SIZE)
 }
 
 fn line_height(style: &Computed) -> set::LineHeight {
@@ -153,7 +208,7 @@ fn px(length: Length) -> f32 {
 
 impl TextMeasure for Fonts {
     fn metrics(&self, style: &Computed) -> Metrics {
-        let first = self.stack(style).first();
+        let first = self.stack(&style.font).shapers.first();
         let metrics = first.and_then(|shaper| shaper.font().metrics(size(style)).ok());
         metrics.map_or_else(Metrics::default, |metrics| Metrics {
             ascent: length(metrics.ascent),

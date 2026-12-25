@@ -2,73 +2,17 @@
 #
 # Each line is a file and the numbers of its tests, under the reason why they fail. A
 # reason begins with "Not built" if the page uses something that we do not have, and with
-# "Bug" if we have it and it is wrong. A test that passes must be taken off the list.
+# "Bug" if we have it and it is wrong. "Fonts" waits for a change in OTF Fonts, and with
+# "Test" we keep our result, since the standard allows or asks for it. A test that passes must be taken off the list.
 
-[Bug: `max-height: stretch` with `auto` margins]
-css/css-sizing/stretch/auto-margins-2.html 6
-
-[Bug: `stretch` as the size of an item across its line]
-css/css-sizing/stretch/flex-line-002.html 3
-css/css-sizing/stretch/flex-line-003.html 3
-css/css-sizing/stretch/flex-line-004.html 3
-css/css-sizing/stretch/flex-line-005.html 1
-
-[Bug: a negative margin that makes room at the end of a line]
-css/CSS2/linebox/inline-negative-margin-001.html 3-6,10
-
-[Bug: a percentage height in an item that sets its width by a ratio]
-css/css-flexbox/flex-basis-014.html 1-3
-css/css-flexbox/flex-item-percentage-height-img-001.html 1-2
-
-[Bug: a positioned box whose `inset` leaves less than no room]
-css/css-position/position-absolute-with-negative-sized-imcb.html 3-4,7-12,14-17,19-20,22-25,27-30
-
-[Bug: limits of images by `min-content` and the like]
-css/css-sizing/keyword-sizes-for-intrinsic-contributions-002.html 1-6
-css/css-sizing/keyword-sizes-on-flex-item-001.html 57-65
-css/css-sizing/keyword-sizes-on-replaced-element.html 68-69,71-72,74-75,77-78,80-81,83-84
-
-[Bug: margins with `height: stretch`]
-css/css-sizing/stretch/block-height-002.html 2
-css/css-sizing/stretch/block-height-004.html 1-7
-css/css-sizing/stretch/block-height-005.html 1-4
-css/css-sizing/stretch/block-height-007.html 1,3
-
-[Bug: the automatic minimum size with `overflow: clip` in one direction]
-css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html 2,4
-css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html 2,4
-
-[Bug: the baseline of a box that can be scrolled]
-css/css-flexbox/alignment/flex-align-baseline-overflow-001.html 6,8-9,11
-
-[Bug: the baseline of a flexbox that can be scrolled]
-css/css-align/baseline-of-scrollable-004.html 2
-
-[Bug: the content width of a flexbox with several columns]
-css/css-flexbox/flex-container-max-content-002.tentative.html 5-6,23
-css/css-flexbox/flex-container-min-content-002.tentative.html 5-6,23
-css/css-flexbox/inline-flexbox-wrap-vertically-width-calculation.html 2,6,10,14
-css/css-flexbox/intrinsic-size/col-wrap-005.html 1
-css/css-flexbox/intrinsic-size/col-wrap-019.html 1
-css/css-flexbox/intrinsic-size/col-wrap-baseline-001.html 1-4
-
-[Bug: the ratio of an image with borders and a limit]
-css/css-sizing/aspect-ratio/box-sizing-squashed.html 3-4
-css/css-sizing/aspect-ratio/replaced-element-042.html 4
-
-[Bug: the smallest content width of a row]
-css/css-flexbox/intrinsic-size/row-005.html 1-4,6-7
-css/css-flexbox/intrinsic-size/row-wrap-001.html 1-2,4-5
-
-[Bug: the used value of an `auto` margin beside a float]
-css/CSS2/normal-flow/auto-margins-used-values-with-floats.tentative.html 1,3-4,6
-
-[Bug: where a positioned box would have been at the end of a line]
+[Fonts: a no-break space at the end of a line has no width]
 css/CSS2/positioning/inline-static-position-001.html 4
 
-[Bug: which item gives a flexbox its baseline]
-css/css-flexbox/alignment/flex-align-baseline-flex-001.html 5,7,13,15,21,23,29,31,33,35,37,39,41,43,45,47
-css/css-flexbox/alignment/flex-align-baseline-flex-003.html 5,7,13,15
+[Fonts: a negative margin after something too wide does not make room in its line]
+css/CSS2/linebox/inline-negative-margin-001.html 6
+
+[Fonts: something in a line that is less than nothing wide, with its margins]
+css/CSS2/linebox/inline-negative-margin-001.html 10
 
 [Not built: SVG, video and frames]
 css/css-flexbox/percentage-heights-013.html 3
@@ -99,29 +43,19 @@ css/css-align/content-distribution/baseline/align-content-block-004.html 1-2
 css/css-align/content-distribution/baseline/align-content-block-005.html 1-2
 
 [Not built: `align-self` and `justify-self` of positioned boxes]
-css/css-align/abspos/align-self-default-overflow-htb-ltr-htb.html 1-6,8-13
-css/css-align/abspos/align-self-default-overflow-htb-rtl-htb.html 1-6,8-13
 css/css-align/abspos/align-self-htb-ltr-htb.html 1-7,9-15
 css/css-align/abspos/align-self-htb-rtl-htb.html 1-7,9-15
-css/css-align/abspos/default-overflow-with-scroll.html 2-3
-css/css-align/abspos/justify-self-default-overflow-htb-ltr-htb.html 1-6,8-13
-css/css-align/abspos/justify-self-default-overflow-htb-rtl-htb.html 1-14
 css/css-align/abspos/justify-self-htb-ltr-htb.html 1-9,11-19
 css/css-align/abspos/justify-self-htb-rtl-htb.html 1-9,11-19
 css/css-align/abspos/justify-self-static-position-htb-ltr-htb.html 1-14
 css/css-align/abspos/justify-self-static-position-htb-rtl-htb.html 1-14
-css/css-align/abspos/safe-align-self-htb.html 1-2,7-8,13-14,19-20
-css/css-align/abspos/safe-justify-self-htb.html 1-2,7-8,13-14,19-20
-css/css-align/abspos/stretch-intrinsic-size-htb-htb.html 1-3,5,7-8,10-12
+css/css-align/abspos/stretch-intrinsic-size-htb-htb.html 1-3
 
 [Not built: `baseline-source`]
 css/css-inline/baseline-source/baseline-source-first-001.html 1,3,5,7,9-10,13,15,17,19,21
 css/css-inline/baseline-source/baseline-source-first-textarea-001.tentative.html 1,3,5,7,9,11
 css/css-inline/baseline-source/baseline-source-last-001.html 3,7,9-11,15,17,19,21
 css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html 1,3,5,7,9,11
-
-[Not built: `calc-size()`, not in the spec]
-css/css-flexbox/intrinsic-size/col-wrap-calc-size-001.html 1-2
 
 [Not built: `contain` and `contain-intrinsic-size`, not in the spec]
 css/css-flexbox/flex-item-contains-strict.html 1-2,5-6
@@ -188,7 +122,6 @@ css/css-align/baseline-rules/synthesized-baseline-grid-001.html 4-7
 css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html 3-4
 css/css-flexbox/alignment/flex-align-baseline-grid-001.html 1,3,5,7,11
 css/css-flexbox/intrinsic-size/row-compat-001.html 2
-css/css-sizing/keyword-sizes-for-intrinsic-contributions-002.html 7-8
 css/css-sizing/stretch/grid-item-height-001.html 1
 
 [Not built: quirks mode, which we never have]
@@ -201,13 +134,10 @@ css/css-flexbox/alignment/flex-align-baseline-table-001.html 1,3,5,7
 css/css-flexbox/table-as-item-cross-size.html 1
 css/css-flexbox/table-with-percent-intrinsic-width.html 1-2
 css/css-position/position-absolute-with-negative-sized-imcb.html 13,18
-css/css-sizing/aspect-ratio/replaced-element-043.html 57,63-64,69-71
 css/css-sizing/aspect-ratio/table-element-002.html 3
 css/css-sizing/stretch/stretch-table-001.html 1-7
 
 [Not built: vertical writing]
-css/css-align/abspos/align-self-default-overflow-htb-ltr-vrl.html 1-6,8-13
-css/css-align/abspos/align-self-default-overflow-htb-rtl-vrl.html 1-6,8-13
 css/css-align/abspos/align-self-default-overflow-vrl-ltr-htb.html 1-14
 css/css-align/abspos/align-self-default-overflow-vrl-ltr-vrl.html 1-14
 css/css-align/abspos/align-self-default-overflow-vrl-rtl-htb.html 1-14
@@ -228,9 +158,6 @@ css/css-align/abspos/align-self-vrl-ltr-vrl.html 1-7,9-15
 css/css-align/abspos/align-self-vrl-rtl-htb.html 1-7,9-15
 css/css-align/abspos/align-self-vrl-rtl-vlr.html 1-7,9-15
 css/css-align/abspos/align-self-vrl-rtl-vrl.html 1-7,9-15
-css/css-align/abspos/default-overflow-with-scroll.html 5-6
-css/css-align/abspos/justify-self-default-overflow-htb-ltr-vrl.html 1-6,8-13
-css/css-align/abspos/justify-self-default-overflow-htb-rtl-vrl.html 1-14
 css/css-align/abspos/justify-self-default-overflow-vrl-ltr-htb.html 1-6,8-13
 css/css-align/abspos/justify-self-default-overflow-vrl-ltr-vrl.html 1-6,8-13
 css/css-align/abspos/justify-self-default-overflow-vrl-rtl-htb.html 1-14
@@ -253,15 +180,13 @@ css/css-align/abspos/justify-self-vrl-ltr-vrl.html 1-9,11-19
 css/css-align/abspos/justify-self-vrl-rtl-htb.html 1-9,11-19
 css/css-align/abspos/justify-self-vrl-rtl-vlr.html 1-9,11-19
 css/css-align/abspos/justify-self-vrl-rtl-vrl.html 1-9,11-19
-css/css-align/abspos/safe-align-self-htb.html 3-6,9-12,15-18,21-24
 css/css-align/abspos/safe-align-self-vlr.html 1-18
 css/css-align/abspos/safe-align-self-vrl.html 1-6,13-24
-css/css-align/abspos/safe-justify-self-htb.html 3-6,9-12,15-18,21-24
 css/css-align/abspos/safe-justify-self-vlr.html 1-18
 css/css-align/abspos/safe-justify-self-vrl.html 1-18
-css/css-align/abspos/stretch-intrinsic-size-htb-vrl.html 1-3,5,7-8,10-12
-css/css-align/abspos/stretch-intrinsic-size-vrl-htb.html 1-3,5-6,8,10-12
-css/css-align/abspos/stretch-intrinsic-size-vrl-vrl.html 1-3,5-6,8,10-12
+css/css-align/abspos/stretch-intrinsic-size-htb-vrl.html 1-3
+css/css-align/abspos/stretch-intrinsic-size-vrl-htb.html 1-3,6-7,10-11
+css/css-align/abspos/stretch-intrinsic-size-vrl-vrl.html 1-3,6-7,10-11
 css/css-align/abspos/table-align-self-stretch.html 3-8
 css/css-align/abspos/table-justify-self-stretch.html 3-8
 css/css-align/blocks/justify-self-htb-ltr-vlr.html 1-7,9-15
@@ -358,5 +283,10 @@ css/css-inline/baseline-source/baseline-source-last-textarea-003.tentative.html 
 css/css-overflow/scrollable-overflow-padding.html 15,20,25,30
 css/css-sizing/contain-intrinsic-size/contain-intrinsic-size-028.html 5-8,13-16,21-24,29-32,37-40,45-48
 css/css-sizing/contain-intrinsic-size/contain-intrinsic-size-logical-003.html 6-8,13-16,22-24,29-32,38-40,46-48
-css/css-sizing/stretch/block-height-007.html 5,7,9,11,13,15,17,19
 css/css-sizing/stretch/content-contribution-001.html 5
+
+[Test: it wants the ideal width of a flexbox, not the one that suits the web]
+css/css-flexbox/intrinsic-size/row-005.html 6-7
+
+[Test: the table of CSS 2 for images with limits says otherwise]
+css/css-sizing/aspect-ratio/box-sizing-squashed.html 3

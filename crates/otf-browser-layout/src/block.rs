@@ -14,7 +14,7 @@ use crate::boxes::{Content, LayoutBox};
 use crate::engine::{self, Answer, Cx, Margins, Room};
 use crate::floats::{FloatBox, Floats, Gap, Side, cleared};
 use crate::lines;
-use crate::positioned::{self, Anchor, Waiting};
+use crate::positioned::{self, Waiting};
 use crate::sizes::{self, Edges, Height, margins};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
@@ -30,6 +30,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let edges = Edges::new(source, room.around_width);
     let width = sizes::width(cx, id, source, &room, &edges).await;
     let height = Height::new(&source.style.boxes, &room, &edges, width);
+    let is_independent = source.is_independent();
     let inner = Inner {
         left: edges.left(),
         width: (width - edges.across()).or_zero(),
@@ -41,10 +42,13 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
                 .definite
                 .map(|height| (height - edges.down()).or_zero()),
         },
+        keeps_margins: (
+            is_independent || edges.top() > Length::ZERO,
+            is_independent || edges.bottom() > Length::ZERO,
+        ),
         direction: source.style.direction.direction,
     };
 
-    let is_independent = source.is_independent();
     let x = if is_independent {
         Length::ZERO
     } else {
@@ -131,7 +135,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
     let mut fragment = Fragment::new(id, size);
     fragment.border = edges.border;
     fragment.padding = edges.padding;
-    fragment.baselines = flow.baselines;
+    fragment.baselines = seen(source, flow.baselines, size.height);
     fragment.children = flow.children;
     let waiting = positioned::complete(
         cx,
@@ -157,6 +161,24 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         content,
         ..Answer::new(fragment, flow.top)
     }
+}
+
+/// CSS Box Alignment 3 §9.1: the baselines of a box that can be scrolled are not beyond its
+/// edges.
+pub(crate) fn seen(
+    source: &LayoutBox,
+    baselines: Option<(Length, Length)>,
+    height: Length,
+) -> Option<(Length, Length)> {
+    let is_free = !sizes::scrolls(source.style.boxes.overflow_y);
+    let clamp = |line: Length| {
+        if is_free {
+            line
+        } else {
+            line.within(Length::ZERO, height)
+        }
+    };
+    baselines.map(|(first, last)| (clamp(first), clamp(last)))
 }
 
 /// §10.3.3: the left edge of a box of some width between two others, and its margins.
@@ -195,12 +217,23 @@ pub(crate) struct Inner {
     pub width: Length,
     /// If it is known before the content is laid out.
     pub height: Option<Length>,
+    /// Whether the margins of what is in it stay in it, above and below.
+    pub keeps_margins: (bool, bool),
     pub direction: TextDirection,
 }
 
 impl Inner {
     pub fn is_rtl(&self) -> bool {
         self.direction == TextDirection::Rtl
+    }
+
+    /// CSS Sizing 4 §6.1: what `stretch` is for a block with these margins. They do not
+    /// count where they could collapse with those of the box itself.
+    fn fill_height(&self, margin: Sides) -> Option<Length> {
+        let (top, bottom) = self.keeps_margins;
+        let top = if top { margin.top } else { Length::ZERO };
+        let bottom = if bottom { margin.bottom } else { Length::ZERO };
+        Some(self.height? - top - bottom)
     }
 }
 
@@ -307,6 +340,7 @@ impl Flow {
             width: inner.width - margin.across(),
             around_width: inner.width,
             around_height: inner.height,
+            fill_height: inner.fill_height(margin),
             is_rtl: inner.is_rtl(),
             margins,
             place,
@@ -485,7 +519,14 @@ impl Flow {
         margin: Sides,
         answer: Answer,
     ) {
-        if let Some((first, last)) = answer.fragment.baselines {
+        let mut baselines = answer.fragment.baselines;
+        if !child.is_flexbox() && sizes::scrolls(child.style.boxes.overflow_y) {
+            // CSS Box Alignment 3 §9.1: the last one of a block that can be scrolled is
+            // always where its margin ends.
+            let end = answer.fragment.size.height + margin.bottom;
+            baselines = Some((baselines.map_or(end, |(first, _)| first), end));
+        }
+        if let Some((first, last)) = baselines {
             let first = self.baselines.map_or(y + first, |(first, _)| first);
             self.baselines = Some((first, y + last));
         }
@@ -547,35 +588,28 @@ impl Flow {
                 TextAlign::End => width,
                 TextAlign::Start | TextAlign::Justify | TextAlign::MatchParent => start,
             };
-            gap.left - self.x + side
-        } else if inner.is_rtl() {
-            inner.width
+            let x = gap.left - self.x + side;
+            (x, x)
         } else {
-            Length::ZERO
+            (Length::ZERO, inner.width)
         };
         self.wait_at(cx, id, child, (x, y), inner);
     }
 
-    /// The same, if the place is known.
+    /// The same, if the place is known: from where to where it could be, and its top.
     pub fn wait_at(
         &mut self,
         cx: &Cx<'_>,
         id: BoxId,
         child: &LayoutBox,
-        (x, y): (Length, Length),
+        (across, y): ((Length, Length), Length),
         inner: &Inner,
     ) {
         let moved = positioned::moved(cx, child, inner);
-        let at = Point {
-            x: inner.left + x + moved.x,
-            y: y + moved.y,
-        };
-        let from = if inner.is_rtl() {
-            Anchor::End
-        } else {
-            Anchor::Start
-        };
-        let waiting = Waiting::new(id, child, at, (from, Anchor::Start));
+        let (mut at, part) = positioned::static_place(cx, child, across, y, inner.is_rtl());
+        at.x += inner.left + moved.x;
+        at.y += moved.y;
+        let waiting = Waiting::new(id, child, at, part);
         self.waiting.push(waiting);
     }
 
@@ -606,13 +640,16 @@ impl Flow {
         self.keeps_margins = false;
         self.margins = Margins::default();
         self.margins.add(margin.bottom);
-        let (x, margin) = across(
-            boxes,
-            margin,
-            (found.left, found.right),
-            found.answer.fragment.size.width,
-            inner.is_rtl(),
-        );
+        let width = found.answer.fragment.size.width;
+        let gap = (found.left, found.right);
+        let (x, mut margin) = across(boxes, margin, gap, width, inner.is_rtl());
+        // Those that are `auto` reach to the edges of the block, not to a floating box.
+        if boxes.margin_left == AutoLength::Auto {
+            margin.left = x.or_zero();
+        }
+        if boxes.margin_right == AutoLength::Auto {
+            margin.right = (inner.width - x - width).or_zero();
+        }
         self.put(cx, child, inner, (x, y), margin, found.answer);
     }
 
@@ -641,6 +678,7 @@ impl Flow {
                 width: gap.width(),
                 around_width: inner.width,
                 around_height: inner.height,
+                fill_height: inner.fill_height(margin),
                 ..Room::default()
             };
             let answer = engine::lay_out(cx, id, room).await;

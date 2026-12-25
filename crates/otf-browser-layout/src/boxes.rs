@@ -6,6 +6,7 @@ use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, Size
 use otf_browser_style::{Computed, Style};
 
 use crate::flex;
+use crate::sizes::scrolls;
 
 /// What boxes are made from.
 #[derive(Clone, Copy)]
@@ -207,8 +208,7 @@ impl LayoutBox {
     #[must_use]
     pub fn scrolls(&self) -> bool {
         let boxes = &self.style.boxes;
-        // If one direction does, the other does too.
-        !self.scrolls_window && !matches!(boxes.overflow_x, Overflow::Visible | Overflow::Clip)
+        !self.scrolls_window && (scrolls(boxes.overflow_x) || scrolls(boxes.overflow_y))
     }
 
     /// Whether what is in it begins on the right, and at the bottom. What sticks out there
