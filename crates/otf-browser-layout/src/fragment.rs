@@ -19,6 +19,8 @@ pub struct Fragment {
     /// How far what is in it sticks out of its padding on each side, whether that is seen
     /// or not. In a box that scrolls, padding at the end counts too.
     pub reach: Sides,
+    /// How much of its left and right hangs out of a line: spaces, which nobody scrolls to.
+    pub(crate) hangs: (Length, Length),
     /// The baselines of its first and its last line, from its top.
     pub baselines: Option<(Length, Length)>,
     /// The text, if it is a part of a line, with places from its own corner.
@@ -38,6 +40,7 @@ impl Fragment {
             border: Sides::default(),
             padding: Sides::default(),
             reach: Sides::default(),
+            hangs: <_>::default(),
             baselines: None,
             text: None,
             children: Vec::new(),

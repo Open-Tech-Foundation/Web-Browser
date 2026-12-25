@@ -37,6 +37,9 @@
   area, with a list of the known failures and why they fail.
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
 - `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
+- `text-indent` only for the first lines of a block, justified text beside floating boxes,
+  and the place of floating and positioned boxes where a line ends, also between text of
+  both directions.
 - `ex`, `ch`, `cap`, `ic` and `lh` have the sizes of the real font.
 - Percentages of heights count when a box gets its width from its content, and columns of a
   flexbox that wraps are as wide as all their lines.

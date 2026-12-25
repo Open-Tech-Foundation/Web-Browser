@@ -349,3 +349,99 @@ fn a_float_is_not_above_the_word_that_it_is_in() {
         &["a: 30 6.203125 40 10", "f: 0 0 30 5"],
     );
 }
+
+#[test]
+fn only_the_first_block_of_lines_is_indented() {
+    let html = |before: &str| {
+        format!(
+            "<body style='margin:0;font-size:0'><div style='text-indent:20px'>{before}
+             <img id=a data-size='5 5'></div>"
+        )
+    };
+    let x = |before: &str| {
+        let show = Laid::new(&html(before)).show("a");
+        show.split(' ').nth(1).map(str::to_owned)
+    };
+    assert_eq!(x("").as_deref(), Some("20"));
+    assert_eq!(x("<p style='float:right'></p>").as_deref(), Some("20"));
+    assert_eq!(
+        x("<p style='position:absolute'></p>").as_deref(),
+        Some("20")
+    );
+    assert_eq!(x("<p></p>").as_deref(), Some("0"));
+    assert_eq!(x("<b>x<p></p></b>").as_deref(), Some("0"));
+}
+
+#[test]
+fn justified_lines_stay_beside_a_floating_box() {
+    let height = |align: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0'><p style='float:left;margin:0;width:80px;height:900px'></p>
+             <div id=a style='font-size:28px;text-align:{align}'>{}</div>",
+            "I of the to there floating and ".repeat(12)
+        ));
+        laid.size("a").1
+    };
+    assert!(height("left") < 900.0);
+    assert_eq!(height("justify"), height("left"));
+}
+
+#[test]
+fn what_is_at_the_top_makes_no_low_line_higher() {
+    // The line ends above its baseline.
+    let height = |align: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0'><div id=a style='font-size:60px;line-height:10px'>x
+             <img data-size='5 5' style='vertical-align:{align}'></div>"
+        ));
+        laid.size("a").1
+    };
+    assert_eq!(height("top"), 10.0);
+    assert_eq!(height("bottom"), 10.0);
+    assert!(height("baseline") > 10.0);
+}
+
+#[test]
+fn a_floating_box_is_not_above_the_span_that_it_is_in() {
+    let top = |html: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0;font-size:0;line-height:0'><div style='width:30px'>
+             <img data-size='20 10'>{html}</div>"
+        ));
+        let show = laid.show("f");
+        show.split(' ').nth(2).map(str::to_owned)
+    };
+    let float = "<p id=f style='float:right;margin:0;width:5px;height:5px'></p>";
+    let img = "<img data-size='20 10'>";
+    assert_eq!(top(&format!("{float}{img}")).as_deref(), Some("0"));
+    assert_eq!(top(&format!("<b>{float}</b>{img}")).as_deref(), Some("0"));
+    assert_eq!(top(&format!("<b>{float}{img}</b>")).as_deref(), Some("10"));
+    assert_eq!(
+        top(&format!("<b><i>{float}</i>{img}</b>")).as_deref(),
+        Some("10")
+    );
+}
+
+#[test]
+fn nobody_scrolls_to_spaces_that_hang() {
+    let reach = |style: &str, html: &str| {
+        let laid = Laid::new(&format!(
+            "<div id=a style='width:41px;overflow:hidden;white-space:pre-wrap;{style}'>{html}</div>"
+        ));
+        let reach = laid.fragment_of("a").reach;
+        (reach.left.to_px(), reach.right.to_px())
+    };
+    let long = "I    <b style='border:1px solid'>I        </b>I";
+    for html in ["word        word", "<b>word        </b>word", long] {
+        for style in ["", "direction:rtl"] {
+            // Each edge is rounded on its own.
+            let (left, right) = reach(style, html);
+            assert!(
+                left.max(right) <= 1.0 / 64.0,
+                "{html} {style}: {left} {right}"
+            );
+        }
+    }
+    assert!(reach("", "wordword").1 > 9.0);
+    assert!(reach("", "<b style='margin-right:-60px'>wordword</b>").1 > 9.0);
+}

@@ -48,12 +48,13 @@ fn anchor(to: AlignTo, is_rtl: bool, is_own_rtl: bool) -> Option<Anchor> {
 }
 
 /// Where a box in a block would be without a `position`: which parts of it are at which
-/// place. `across` is from where to where it could be, and `y` is its top.
+/// place. `across` is from where to where it could be, and `y` is its top. `to_left` is
+/// whether it grows that way if its style says nothing of that.
 pub(crate) fn static_place(
     cx: &Cx<'_>,
     child: &LayoutBox,
-    across: (Length, Length),
-    y: Length,
+    (across, y): ((Length, Length), Length),
+    to_left: bool,
     is_rtl: bool,
 ) -> (Point, (Anchor, Anchor)) {
     let flex = &child.style.flex;
@@ -69,7 +70,7 @@ pub(crate) fn static_place(
     };
     let justify = or_around(flex.justify_self, |around| around.style.flex.justify_items);
     let align = or_around(flex.align_self, |around| around.style.flex.align_items);
-    let start = if is_rtl { Anchor::End } else { Anchor::Start };
+    let start = if to_left { Anchor::End } else { Anchor::Start };
     let part = anchor(justify, is_rtl, child.is_rtl()).unwrap_or(start);
     let (left, right) = across;
     let x = match part {
@@ -263,13 +264,20 @@ pub(crate) async fn complete(
             let Some(of) = cx.boxes.get(child.fragment.source) else {
                 continue;
             };
-            if of.is_apart() && !of.is_positioned() {
+            let is_float = of.is_apart() && !of.is_positioned();
+            // Those in lines are beside what follows, and only count by themselves.
+            if is_float && matches!(source.content, Content::Lines(_)) {
+                continue;
+            }
+            if is_float {
                 let bottom = child.at.y - moved(cx, of, inner).y + child.fragment.size.height;
                 floats = floats.max(bottom + child.margin.bottom);
             }
             if !of.is_positioned() && child.fragment.text.is_none() {
+                let (hangs_left, hangs_right) = child.fragment.hangs;
                 let left = child.at.x - moved(cx, of, inner).x;
-                let right = left + child.fragment.size.width;
+                let right = left + child.fragment.size.width - hangs_right;
+                let left = left + hangs_left;
                 follows.right = follows.right.max(right + child.margin.right);
                 follows.left = follows.left.min(left - child.margin.left);
                 let top = child.at.y - moved(cx, of, inner).y;
@@ -678,10 +686,11 @@ fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -
         let Point { x, y } = child.at;
         let mut all = Sides {
             top: y,
-            right: x + inner.size.width,
+            right: x + inner.size.width - inner.hangs.1,
             bottom: y + inner.size.height,
-            left: x,
+            left: x + inner.hangs.0,
         };
+        let edges = all;
         if inner.text.is_none() {
             let (across, down) = of.lets_out();
             if across {
@@ -693,10 +702,10 @@ fn reach(cx: &Cx<'_>, source: &LayoutBox, fragment: &Fragment, follows: Sides) -
                 all.bottom += inner.reach.bottom - inner.border.bottom;
             }
             // Its borders count even if nothing sticks out of them.
-            all.left = all.left.min(x);
-            all.top = all.top.min(y);
-            all.right = all.right.max(x + inner.size.width);
-            all.bottom = all.bottom.max(y + inner.size.height);
+            all.left = all.left.min(edges.left);
+            all.top = all.top.min(edges.top);
+            all.right = all.right.max(edges.right);
+            all.bottom = all.bottom.max(edges.bottom);
         }
         // CSS Overflow 3 §2.2: there is nothing to scroll to in what has no area.
         if all.left < all.right && all.top < all.bottom {

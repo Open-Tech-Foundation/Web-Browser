@@ -158,8 +158,10 @@ The dedicated engine, in this order. Its design is in
   aligned to its start; no letters past the edge where a word is broken; wrapping
   that differs inside a line; `word-spacing`
 - [x] `vertical-align: top` and `bottom` for inline boxes
-- [ ] Fonts: ascent and descent in whole pixels, as an option; inline boxes that begin with
-  a space where a line ends, and that end with spaces that hang (upstream)
+- [x] Fonts: inline boxes that begin with a space where a line ends, and that end with
+  spaces that hang (upstream)
+- [ ] Fonts: ascent and descent in whole pixels. The option for lines is there; inline
+  boxes and `vertical-align` need the same numbers (upstream)
 - [ ] `text-align-last` and `unicode-bidi`
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox

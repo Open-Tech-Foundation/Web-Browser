@@ -358,3 +358,71 @@ fn stretch_is_what_the_margins_leave() {
         &["a: 0 15 20 60"],
     );
 }
+
+#[test]
+fn beside_text_of_the_other_direction_they_go_where_that_ends() {
+    // Latin letters in a block that goes to the left: they still go to the right.
+    let letters = |html: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0;direction:rtl'><span id=b>word</span>{html}"
+        ));
+        let x = |id| {
+            let show = laid.show(id);
+            show.split(' ')
+                .nth(1)
+                .expect("a place")
+                .parse::<f64>()
+                .expect("a number")
+        };
+        (x("a"), x("b") + laid.size("b").0)
+    };
+    let a = "<i id=a style='position:absolute;width:9px;height:9px'></i>";
+    let (at, end) = letters(&format!("{a}word"));
+    assert_eq!(at, end);
+    let (at, end) = letters(&format!("<b style='padding-right:7px'></b>{a}word"));
+    assert_eq!(at, end + 7.0);
+    // At the end of the line it is where the block goes.
+    let (at, end) = letters(a);
+    assert_eq!(end, 800.0);
+    assert!(at < 800.0 - 9.0 - 20.0, "{at}");
+}
+
+#[test]
+fn after_a_full_line_they_go_to_the_next() {
+    let place = |direction: &str, width: u32, after: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0'><div style='direction:{direction};font-size:0;width:{width}px'>
+             <img data-size='20 10'><img data-size='20 10'><u id=a
+             style='position:absolute;width:5px;height:5px'></u>{after}</div>"
+        ));
+        laid.show("a")
+    };
+    let img = "<img data-size='20 10'>";
+    assert_eq!(place("ltr", 40, img), "a: 40 0 5 5");
+    assert_eq!(place("ltr", 15, img), "a: 0 20 5 5");
+    assert_eq!(place("ltr", 15, ""), "a: 0 20 5 5");
+    assert_eq!(place("rtl", 15, img), "a: 10 20 5 5");
+    assert_eq!(place("rtl", 15, ""), "a: 10 20 5 5");
+}
+
+#[test]
+fn floating_ones_count_with_their_margins_only_among_blocks() {
+    let bottom = |before: &str, style: &str| {
+        let laid = Laid::new(&format!(
+            "<body style='margin:0;font-size:0'>
+             <div id=o style='overflow:hidden;height:10px;padding-bottom:7px'>{before}
+             <p style='float:left;margin:0;{style}'></p></div>"
+        ));
+        reach(&laid, "o")[2]
+    };
+    let img = "<img data-size='5 5'>";
+    for (style, among_blocks, in_a_line, in_a_block) in [
+        ("width:1px;height:40px", 30.0, 23.0, 23.0),
+        ("width:0;height:40px", 30.0, 0.0, 0.0),
+        ("width:1px;height:20px;margin-bottom:9px", 19.0, 3.0, 3.0),
+    ] {
+        assert_eq!(bottom("", style), among_blocks, "{style}");
+        assert_eq!(bottom(img, style), in_a_line, "{style}");
+        assert_eq!(bottom("<div>", style), in_a_block, "{style}");
+    }
+}

@@ -16,7 +16,7 @@ use crate::engine::{self, Answer, Cx, Room, Widths};
 use crate::floats::{Side, cleared};
 use crate::positioned::{self, Waiting};
 use crate::sizes::{Edges, margins, widths_outside};
-use crate::text::{InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared};
+use crate::text::{InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared, Run};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
 /// A box that stands in a line like a letter.
@@ -304,7 +304,9 @@ impl<'a> Text<'a> {
                         let descent = object.height - object.ascent;
                         let own = cx.text.metrics(&inner.style);
                         let raise = raise_of(&inner.style, own, outside, object.ascent, descent);
-                        let (mut ascent, mut below) = (Length::ZERO, Length::ZERO);
+                        // Unless it says otherwise, it makes no line higher, which can end
+                        // above the baseline.
+                        let (mut ascent, mut below) = text.strut;
                         match raise {
                             Ok(raise) => {
                                 object.ascent += raise;
@@ -379,6 +381,88 @@ impl<'a> Text<'a> {
         Some(text)
     }
 
+    /// Where something is in a line that has text of both directions, or of the other one
+    /// than its block, and whether it grows to the left from there: at the end of what is
+    /// before it, in the direction of that. `None` if nothing is before or after it, also
+    /// in the next line.
+    fn between(
+        &self,
+        cx: &Cx<'_>,
+        line: &Line,
+        byte: usize,
+        order: usize,
+        is_rtl: bool,
+    ) -> Option<(Length, bool)> {
+        if line.runs.iter().all(|run| run.is_rtl == is_rtl) {
+            return None;
+        }
+        // The first byte of what is before it, where that ends, and its direction.
+        let mut before: Option<(usize, Length, bool)> = None;
+        let mut nearest = None;
+        let mut goes_on = false;
+        for run in &line.runs {
+            for glyph in &run.glyphs {
+                if glyph.byte >= byte {
+                    goes_on = true;
+                    continue;
+                }
+                let end = if run.is_rtl {
+                    glyph.x
+                } else {
+                    glyph.x + glyph.advance
+                };
+                let is_later = before.is_none_or(|(at, x, _)| {
+                    let is_further = if run.is_rtl { end < x } else { end > x };
+                    glyph.byte > at || glyph.byte == at && is_further
+                });
+                if is_later {
+                    before = Some((glyph.byte, end, run.is_rtl));
+                    nearest = Some(run.is_rtl);
+                }
+            }
+        }
+        for (piece, x) in &line.objects {
+            let (Some(part), Some(Some(object))) =
+                (self.pieces.get(*piece), self.objects.get(*piece))
+            else {
+                continue;
+            };
+            if part.start >= byte {
+                goes_on = true;
+            } else if before.is_none_or(|(at, ..)| part.start > at) {
+                let to_left = nearest.unwrap_or(is_rtl);
+                let end = if to_left { *x } else { *x + object.width };
+                before = Some((part.start, end, to_left));
+            }
+        }
+        let (at, mut x, to_left) = before?;
+        if !goes_on {
+            // What is there in the next line, and has it the same direction?
+            let next = self.prepared.line(line.next, Length::ZERO, Length::ZERO)?;
+            cx.charge(next.next.saturating_sub(line.next).saturating_add(64));
+            let glyphs = |run: &Run| run.glyphs.iter().map(|glyph| glyph.byte).min();
+            let first = next.runs.iter().min_by_key(|run| glyphs(run));
+            if next.next <= line.next || first.is_some_and(|run| run.is_rtl != to_left) {
+                return None;
+            }
+        }
+        // The edges of inline boxes between the two.
+        for (place, ..) in &line.boxes {
+            let Some(part) = self.boxes.get(*place) else {
+                continue;
+            };
+            let mut edges = Length::ZERO;
+            if part.range_start > at && part.opened < order {
+                edges += sum(part.start);
+            }
+            if part.range_end > at && part.closed < order {
+                edges += sum(part.end);
+            }
+            x += if to_left { -edges } else { edges };
+        }
+        Some((x, to_left))
+    }
+
     /// How much of a line, which begins at a byte of the text, is before something else
     /// in it.
     fn width_before(&self, line: &Line, at: usize, byte: usize, order: usize) -> Length {
@@ -408,6 +492,20 @@ impl<'a> Text<'a> {
         }
         width
     }
+}
+
+/// How far spaces at the end of a line stick out of it on its left and right.
+fn hanging(text: &str, line: &Line) -> (Length, Length) {
+    let covered = text.get(..line.next).unwrap_or_default();
+    let end = covered.trim_end_matches([' ', '\t']).len();
+    let (mut left, mut right) = (Length::ZERO, Length::ZERO);
+    for glyph in line.runs.iter().flat_map(|run| &run.glyphs) {
+        if glyph.byte >= end {
+            left = left.max(line.x - glyph.x);
+            right = right.max(glyph.x + glyph.advance - line.x - line.width);
+        }
+    }
+    (left, right)
 }
 
 /// The baseline of what is aligned with an inline box, or else that of the line.
@@ -549,6 +647,7 @@ pub(crate) async fn add<'a>(
             let breaks = last.and_then(|last| lines.text.as_bytes().get(last)) == Some(&b'\n');
             while let Some(&Apart { id, byte, order }) = text.floats.front()
                 && (byte < line.next || byte == line.next && !breaks)
+                && !text.is_in_later_box(cx, &line, byte, order)
             {
                 text.floats.pop_front();
                 if later.is_empty()
@@ -576,9 +675,11 @@ pub(crate) async fn add<'a>(
             break (line, aligned);
         };
         let top = y - flow.base();
-        text.put(cx, &line, &aligned, top, inner, flow);
+        let hangs = hanging(&lines.text, &line);
+        cx.charge(line.next.saturating_sub(at));
+        text.put(cx, &line, &aligned, (top, hangs), inner, flow);
         flow.end = top + line.height;
-        text.leave_waiting(cx, lines, &line, at, top, inner, flow);
+        text.leave_waiting(cx, lines, &line, (at, top, gap.width()), inner, flow);
         if line.next <= at {
             break;
         }
@@ -618,6 +719,23 @@ impl Text<'_> {
             cx.charge(1);
             let has = |edge: [Length; 3]| edge.iter().any(|length| *length != Length::ZERO);
             has(part.start) || part.closed < order && has(part.end)
+        })
+    }
+
+    /// Whether something right where a line ends is in an inline box that begins in the next
+    /// one. Then it is not above that: §9.5.1 rule 6.
+    fn is_in_later_box(&self, cx: &Cx<'_>, line: &Line, byte: usize, order: usize) -> bool {
+        if byte != line.next {
+            return false;
+        }
+        let first = self.boxes.partition_point(|part| part.range_start < byte);
+        let boxes = self.boxes.iter().enumerate().skip(first);
+        let mut before = boxes.take_while(|(_, part)| part.opened < order);
+        before.any(|(place, part)| {
+            cx.charge(1);
+            part.closed > order
+                && part.range_end > byte
+                && !line.boxes.iter().any(|(in_line, ..)| *in_line == place)
         })
     }
 
@@ -708,14 +826,13 @@ impl Text<'_> {
     }
 
     /// Notes the absolutely positioned boxes in a line that was just put.
-    #[allow(clippy::too_many_arguments, reason = "they all say where the line is")]
+    /// The line begins `at` a byte, and has its top and that much room.
     fn leave_waiting(
         &mut self,
         cx: &Cx<'_>,
         lines: &Lines,
         line: &Line,
-        at: usize,
-        top: Length,
+        (at, top, room): (usize, Length, Length),
         inner: &Inner,
         flow: &mut Flow,
     ) {
@@ -723,29 +840,52 @@ impl Text<'_> {
         let breaks = last.and_then(|last| lines.text.as_bytes().get(last)) == Some(&b'\n');
         while let Some(&Apart { id, byte, order }) = self.waiting.front()
             && (byte < line.next || byte == line.next && !breaks)
+            && !self.is_in_later_box(cx, line, byte, order)
             && !cx.is_over()
         {
-            self.waiting.pop_front();
             let Some(child) = cx.boxes.get(id) else {
+                self.waiting.pop_front();
                 continue;
             };
             let is_rtl = inner.is_rtl();
+            let mut to_left = is_rtl;
             let place = if child.style.was_inline {
                 cx.charge(line.next.saturating_sub(at));
                 cx.charge(line.boxes.len());
-                let before = self.width_before(line, at, byte, order).min(line.width);
-                let x = if is_rtl {
+                let between = self.between(cx, line, byte, order, is_rtl);
+                let before = self.width_before(line, at, byte, order);
+                // A space at the end needs room for what comes after it, but is not counted.
+                let has_space = last.and_then(|at| lines.text.as_bytes().get(at)) == Some(&b' ');
+                let is_full = byte == line.next
+                    && (before > room || has_space && at < byte && before == room);
+                if is_full && byte < lines.text.len() {
+                    // It is at the start of the next line.
+                    break;
+                }
+                let before = before.min(line.width);
+                let x = if let Some((x, grows_to_left)) = between {
+                    to_left = grows_to_left;
+                    x
+                } else if is_rtl {
                     line.x + line.width - before
                 } else {
                     line.x + before
                 };
-                ((x, x), top)
+                if is_full {
+                    // There would be another line for it.
+                    let start = if is_rtl { inner.width } else { Length::ZERO };
+                    to_left = is_rtl;
+                    ((start, start), top + line.height)
+                } else {
+                    ((x, x), top)
+                }
             } else {
                 // A block would go below what is before it in the line.
                 let y = if byte > at { top + line.height } else { top };
                 ((Length::ZERO, inner.width), y)
             };
-            flow.wait_at(cx, id, child, place, inner);
+            self.waiting.pop_front();
+            flow.wait_at(cx, id, child, place, to_left, inner);
         }
     }
 
@@ -755,10 +895,16 @@ impl Text<'_> {
         cx: &Cx<'_>,
         line: &Line,
         aligned: &[Aligned],
-        top: Length,
+        (top, hangs): (Length, (Length, Length)),
         inner: &Inner,
         flow: &mut Flow,
     ) {
+        // The part of something in the line that is no further out than its spaces.
+        let hangs_of = |left: Length, right: Length| {
+            let end = line.x + line.width;
+            let part = |out: Length, most: Length| out.or_zero().min(most).min(right - left);
+            (part(line.x - left, hangs.0), part(right - end, hangs.1))
+        };
         let baseline = top + line.baseline;
         let first = flow.baselines.map_or(baseline, |(first, _)| first);
         flow.baselines = Some((first, baseline));
@@ -785,7 +931,8 @@ impl Text<'_> {
             let Some(part) = self.boxes.get(place) else {
                 continue;
             };
-            let (above, fragment) = part.fragment(right - left);
+            let (above, mut fragment) = part.fragment(right - left);
+            fragment.hangs = hangs_of(left, right);
             let y = top + baseline_of(aligned, part.apart, line.baseline) - part.raise - above;
             put(left, y, Sides::default(), Arc::new(fragment));
         }
@@ -809,6 +956,7 @@ impl Text<'_> {
             }
             let mut fragment = Fragment::new(piece.id, size);
             fragment.text = Some(text);
+            fragment.hangs = hangs_of(run.x, run.x + run.width);
             put(run.x, y, Sides::default(), Arc::new(fragment));
         }
         for &(piece, x) in &line.objects {

@@ -114,6 +114,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         flow.end += std::mem::take(&mut flow.margins).length();
         flow.end = flow.end.max(edges.top());
     }
+    let end = flow.end;
     // Only an independent box holds the floating ones in it.
     if is_independent && let Some(end) = flow.floats.end((true, true)) {
         flow.end = flow.end.max(end);
@@ -143,7 +144,7 @@ pub(crate) async fn lay_out(cx: &Cx<'_>, id: BoxId, room: Room) -> Answer {
         (&edges, &inner),
         &mut fragment,
         flow.waiting,
-        (flow.follows, flow.end),
+        (flow.follows, end),
     )
     .await;
     let floats = if is_independent {
@@ -593,20 +594,23 @@ impl Flow {
         } else {
             (Length::ZERO, inner.width)
         };
-        self.wait_at(cx, id, child, (x, y), inner);
+        self.wait_at(cx, id, child, (x, y), inner.is_rtl(), inner);
     }
 
-    /// The same, if the place is known: from where to where it could be, and its top.
+    /// The same, if the place is known: from where to where it could be, its top, and
+    /// whether it grows to the left if its style says nothing of that.
     pub fn wait_at(
         &mut self,
         cx: &Cx<'_>,
         id: BoxId,
         child: &LayoutBox,
         (across, y): ((Length, Length), Length),
+        to_left: bool,
         inner: &Inner,
     ) {
         let moved = positioned::moved(cx, child, inner);
-        let (mut at, part) = positioned::static_place(cx, child, across, y, inner.is_rtl());
+        let (mut at, part) =
+            positioned::static_place(cx, child, (across, y), to_left, inner.is_rtl());
         at.x += inner.left + moved.x;
         at.y += moved.y;
         let waiting = Waiting::new(id, child, at, part);

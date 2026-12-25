@@ -142,6 +142,8 @@ pub struct Run {
     pub width: Length,
     /// The baseline that it stands on.
     pub baseline: Length,
+    /// Whether it is read from right to left.
+    pub is_rtl: bool,
     /// Which of the fonts of its style it is in.
     pub font: u32,
     /// The glyphs, from left to right.

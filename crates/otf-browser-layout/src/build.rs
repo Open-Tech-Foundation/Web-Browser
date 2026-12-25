@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock};
 
 use otf_browser_dom::{NodeData, NodeId};
 use otf_browser_style::values::{
-    AutoLength, Display, Inside, LengthPercentage, Outside, Position, TextDirection,
+    AutoLength, Display, Inside, LengthPercentage, Outside, Position, TextDirection, TextIndent,
 };
 use otf_browser_style::{BoxStyle, Computed, Impact};
 
@@ -39,10 +39,28 @@ fn anonymous(style: &Computed) -> Computed {
     style
 }
 
+/// The same for one with lines. CSS 2 §16.1: they are only indented if they are the first
+/// thing in the box around them. Items stand for themselves.
+fn anonymous_lines(style: &Computed, is_first: bool) -> Computed {
+    let mut own = anonymous(style);
+    if !is_first && !style.boxes.display.has_items() {
+        Arc::make_mut(&mut own.text).indent = TextIndent {
+            length: LengthPercentage::ZERO,
+            hanging: false,
+            each_line: false,
+        };
+    }
+    own
+}
+
 /// A box whose contents are being collected.
 struct Open {
     id: BoxId,
     blocks: Vec<BoxId>,
+    /// How many of them were looked at, and whether one of those follows the others and
+    /// does not float.
+    looked_at: usize,
+    has_block: bool,
     lines: Lines,
     after_space: bool,
     /// Whose style text has here, the innermost last: inline boxes, and elements without
@@ -56,6 +74,8 @@ impl Open {
         Self {
             id,
             blocks: Vec::new(),
+            looked_at: 0,
+            has_block: false,
             lines: Lines::default(),
             after_space: true,
             owners: Vec::new(),
@@ -266,13 +286,18 @@ impl BoxTree {
         old.style = new.computed.clone();
         if let Content::Blocks(blocks) = &old.content {
             // The blocks that it needed for its lines get theirs from it.
+            let mut is_first = true;
             for id in blocks.clone() {
-                if let Some(block) = self.get_mut(id).filter(|block| block.node.is_none()) {
-                    block.style = anonymous(&new.computed);
+                let Some(block) = self.get_mut(id) else {
+                    continue;
+                };
+                if block.node.is_none() {
+                    block.style = anonymous_lines(&new.computed, is_first);
                     if impact == Impact::Layout {
                         outdated.push(id);
                     }
                 }
+                is_first &= block.is_apart();
             }
         }
         if impact == Impact::Layout {
@@ -604,7 +629,12 @@ impl Builder<'_, '_> {
             for &id in cut.iter().rev() {
                 lines.items.push(Item::Close { id, is_last: false });
             }
-            let style = self.tree.get(open.id).map(|b| anonymous(&b.style));
+            let new = open.blocks.get(open.looked_at..).unwrap_or_default();
+            let mut new = new.iter().filter_map(|id| self.tree.get(*id));
+            open.has_block |= new.any(|block| !block.is_apart());
+            open.looked_at = open.blocks.len();
+            let style = self.tree.get(open.id);
+            let style = style.map(|b| anonymous_lines(&b.style, !open.has_block));
             let parent = open.id;
             self.open.push(open);
             let id = self.create(style.unwrap_or_default(), None, Content::Blocks(Vec::new()))?;

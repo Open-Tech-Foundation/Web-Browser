@@ -292,7 +292,8 @@ impl Prepared for Shaped<'_> {
     }
 
     fn line(&self, at: usize, x: Length, width: Length) -> Option<Line> {
-        let options = set::LineOptions::new(px(width)).at(px(x), 0.0);
+        let most = px(width);
+        let options = set::LineOptions::new(most).at(px(x), 0.0);
         let laid = self.0.line(at, &options).ok()??;
         let set::Line {
             runs,
@@ -304,6 +305,12 @@ impl Prepared for Shaped<'_> {
             height,
             ..
         } = laid.line;
+        // The words of a justified line fill it, but the sum of them can be a little more.
+        let width = if width < most + 1.0 / 64.0 {
+            width.min(most)
+        } else {
+            width
+        };
         let runs = runs.into_iter().filter_map(|run| {
             let left = run.glyphs.iter().map(|g| g.x).reduce(f32::min)?;
             let width: f32 = run.glyphs.iter().map(|g| g.advance).sum();
@@ -319,6 +326,7 @@ impl Prepared for Shaped<'_> {
                 x: length(left),
                 width: length(width),
                 baseline: length(run.baseline),
+                is_rtl: run.level % 2 == 1,
                 font: u32::try_from(run.font).ok()?,
                 glyphs: glyphs.collect(),
             })
