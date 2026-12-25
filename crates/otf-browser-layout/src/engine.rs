@@ -23,6 +23,11 @@ use crate::{
 const MAX_DEPTH: usize = 16_384;
 /// How many answers are kept for each box.
 const MAX_KEPT: usize = 4;
+/// How much memory the boxes and all answers may take, in bytes, as far as it is counted.
+/// That is not measured, so that a page ends in the same way everywhere.
+const MAX_MEMORY: usize = 1 << 30;
+/// Work is counted in parts of a question.
+const QUESTION: u64 = 16;
 
 /// All that a box may know of what is around it.
 #[derive(Clone, Debug, Default)]
@@ -159,13 +164,49 @@ pub(crate) struct Widths {
     pub most: Length,
 }
 
+/// An answer, and what it was asked for.
+#[derive(Debug)]
+struct KeptAnswer {
+    room: Room,
+    answer: Answer,
+    /// About how much memory it takes.
+    memory: usize,
+}
+
+impl KeptAnswer {
+    fn new(room: Room, answer: Answer) -> Self {
+        let mut memory = size_of::<Self>()
+            .saturating_add(size_of_val(&*answer.floats))
+            .saturating_add(size_of_val(&*answer.waiting));
+        // The fragments that nothing else has, such as those of lines.
+        let mut rest = vec![&answer.fragment];
+        while let Some(fragment) = rest.pop() {
+            let glyphs = fragment
+                .text
+                .as_ref()
+                .map_or(0, |run| size_of_val(&*run.glyphs));
+            memory = memory
+                .saturating_add(size_of::<Fragment>())
+                .saturating_add(size_of_val(&*fragment.children))
+                .saturating_add(glyphs);
+            let children = fragment.children.iter().map(|child| &child.fragment);
+            rest.extend(children.filter(|child| Arc::strong_count(child) == 1));
+        }
+        Self {
+            room,
+            answer,
+            memory,
+        }
+    }
+}
+
 /// The answers of a box.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
     /// For what is known of the box.
     widths: Vec<(Known, Widths)>,
     /// The last one is the newest.
-    answers: Vec<(Room, Answer)>,
+    answers: Vec<KeptAnswer>,
     /// The last batch of changes in which they were thrown away.
     forgotten: u64,
 }
@@ -236,7 +277,7 @@ impl Layout {
     /// Lays the page out in a window. `work` is how much may be done, a question being 1.
     ///
     /// The fragment is that of the window. The same page, window and styles always give
-    /// the same one, whatever was laid out before.
+    /// the same one, whatever was laid out before, and take the same memory at most.
     ///
     /// # Errors
     ///
@@ -248,6 +289,26 @@ impl Layout {
         work: u64,
     ) -> Result<Arc<Fragment>, LimitReached> {
         self.kept.resize_with(self.boxes.boxes.len(), Kept::default);
+        let had_answers = self.kept.iter().any(|kept| !kept.answers.is_empty());
+        let result = self.run_once(window, text, work);
+        if had_answers && result == Err(LimitReached::Memory) {
+            // Those from before may be of no more use.
+            self.kept.fill_with(Kept::default);
+            return self.run_once(window, text, work);
+        }
+        result
+    }
+
+    fn run_once(
+        &mut self,
+        window: Size,
+        text: &dyn TextMeasure,
+        work: u64,
+    ) -> Result<Arc<Fragment>, LimitReached> {
+        let answers = self.kept.iter().flat_map(|kept| &kept.answers);
+        let held = answers.fold(size_of_val(&*self.boxes.boxes), |sum, kept| {
+            sum.saturating_add(kept.memory)
+        });
         let room = Room {
             width: window.width,
             around_width: window.width,
@@ -263,9 +324,11 @@ impl Layout {
             next: RefCell::new(None),
             answer: RefCell::new(None),
             widths: Cell::new(None),
-            work: Cell::new(work),
-            is_over: Cell::new(false),
+            work: Cell::new(work.saturating_mul(QUESTION)),
+            held: Cell::new(0),
+            limit: Cell::new(None),
         });
+        engine.hold(held);
         engine.run(self.boxes.root, room)
     }
 }
@@ -288,8 +351,12 @@ pub(crate) struct Engine<'a> {
     answer: RefCell<Option<Answer>>,
     /// The same, if it was for widths.
     widths: Cell<Option<Widths>>,
+    /// How much may still be done, in parts of a question.
     work: Cell<u64>,
-    is_over: Cell<bool>,
+    /// How much memory is counted, in bytes.
+    held: Cell<usize>,
+    /// The first limit that was reached.
+    limit: Cell<Option<LimitReached>>,
 }
 
 /// How the functions hold it.
@@ -308,13 +375,13 @@ impl<'a> Engine<'a> {
                 }
                 waiting.push(next);
             } else {
-                // It waits, and asked nothing: there was no work left for that.
-                return Err(LimitReached::Work);
+                // It waits, and asked nothing: a limit was reached.
+                return Err(self.limit.get().unwrap_or(LimitReached::Work));
             }
         }
-        // What ran out of work at the very end may have left something out.
-        if self.is_over() {
-            return Err(LimitReached::Work);
+        // What reached a limit at the very end may have left something out.
+        if let Some(limit) = self.limit.get() {
+            return Err(limit);
         }
         let answer = self.answer.take().ok_or(LimitReached::Work)?;
         Ok(answer.fragment)
@@ -322,24 +389,44 @@ impl<'a> Engine<'a> {
 
     /// Counts a question. False if there may be no more.
     fn count(&self) -> bool {
-        let left = self.work.get().checked_sub(1);
-        self.work.set(left.unwrap_or(0));
-        left.is_some()
+        self.spend(QUESTION);
+        !self.is_over()
     }
 
-    /// Counts work that is not a question.
-    pub fn charge(&self, steps: usize) {
-        let steps = u64::try_from(steps / 16).unwrap_or(u64::MAX);
+    fn spend(&self, steps: u64) {
         let left = self.work.get().checked_sub(steps);
         self.work.set(left.unwrap_or(0));
         if left.is_none() {
-            self.is_over.set(true);
+            self.stop(LimitReached::Work);
         }
     }
 
-    /// Whether more work was counted than there may be.
+    fn stop(&self, limit: LimitReached) {
+        self.limit.set(self.limit.get().or(Some(limit)));
+    }
+
+    /// Counts work that is not a question. 16 steps are as much as one.
+    pub fn charge(&self, steps: usize) {
+        self.spend(u64::try_from(steps).unwrap_or(u64::MAX));
+    }
+
+    /// Counts memory that is kept.
+    pub fn hold(&self, bytes: usize) {
+        let held = self.held.get().saturating_add(bytes);
+        self.held.set(held);
+        if held > MAX_MEMORY {
+            self.stop(LimitReached::Memory);
+        }
+    }
+
+    /// Counts that memory was given back.
+    pub fn release(&self, bytes: usize) {
+        self.held.set(self.held.get().saturating_sub(bytes));
+    }
+
+    /// Whether a limit was reached.
     pub fn is_over(&self) -> bool {
-        self.is_over.get()
+        self.limit.get().is_some()
     }
 
     /// Goes on only if there may be more work. Otherwise it waits for nothing, which ends
@@ -357,6 +444,28 @@ impl<'a> Engine<'a> {
 
     fn kept<T>(&self, id: BoxId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
         kept_mut(&mut self.kept.borrow_mut(), id).map(read)
+    }
+}
+
+/// Memory that is counted as long as this exists.
+pub(crate) struct Held<'a> {
+    cx: Cx<'a>,
+    bytes: usize,
+}
+
+impl<'a> Held<'a> {
+    pub fn new(cx: &Cx<'a>, bytes: usize) -> Self {
+        cx.hold(bytes);
+        Self {
+            cx: Rc::clone(cx),
+            bytes,
+        }
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.cx.release(self.bytes);
     }
 }
 
@@ -396,11 +505,11 @@ impl Future for LayOut<'_, '_> {
         }
         let kept = cx.kept(id, |kept| {
             let is_same =
-                |(room, answer): &&(Room, Answer)| room.is_same(&self.room, answer.looked_from);
+                |kept: &&KeptAnswer| kept.room.is_same(&self.room, kept.answer.looked_from);
             let at = kept.answers.iter().position(|kept| is_same(&kept))?;
             // The one that was not asked for the longest goes first.
             kept.answers.get_mut(at..)?.rotate_left(1);
-            kept.answers.last().map(|(_, answer)| answer.clone())
+            kept.answers.last().map(|kept| kept.answer.clone())
         });
         if let Some(answer) = kept.flatten() {
             return Poll::Ready(answer);
@@ -494,11 +603,15 @@ async fn answer(cx: Cx<'_>, id: BoxId, room: Room) {
     } else {
         block::lay_out(&cx, id, room.clone()).await
     };
+    let new = KeptAnswer::new(room, answer.clone());
+    cx.hold(new.memory);
     cx.kept(id, |kept| {
         if kept.answers.len() >= MAX_KEPT {
-            kept.answers.remove(0);
+            cx.release(kept.answers.remove(0).memory);
         }
-        kept.answers.push((room, answer.clone()));
+        // Most boxes have only one.
+        kept.answers.reserve_exact(1);
+        kept.answers.push(new);
     });
     *cx.answer.borrow_mut() = Some(answer);
 }
@@ -519,6 +632,7 @@ async fn work_out_widths(cx: Cx<'_>, id: BoxId, known: Known) {
         if kept.widths.len() >= MAX_KEPT {
             kept.widths.remove(0);
         }
+        kept.widths.reserve_exact(1);
         kept.widths.push((known, widths));
     });
     cx.widths.set(Some(widths));

@@ -320,13 +320,32 @@ Where it is open, or its own tests say otherwise, we do what browsers do:
   as in Chrome.
 - A table gets wide enough for the percentages of its columns, but not in a cell of
   another table, in a flexbox or in a grid.
-- `max-width` limits a cell, also below what its content needs. Many pages shorten text
-  in cells that way.
+- `max-width` limits a cell, also below what its content needs, by
+  [D42](#d42-where-tests-and-browsers-agree-against-the-standard-we-follow-them). Many
+  pages shorten text in cells that way.
 
 *Rejected:* only Chrome's rules, which no document describes; and only the text of the
 standard, which would break pages.
 *Cost:* some tables are wider or narrower than in Chrome. `tsr chrome:check` shows them
 among its differences.
+
+## D42: Where tests and browsers agree against the standard, we follow them
+
+2026-12-25. We follow the text of a standard, and Chrome where that is unclear. But where
+Web Platform Tests and the browsers agree on something else than the text says, pages rely
+on that, and the text is likely to change. Then we do as they do. Each case is listed
+here, with the text that we do not follow:
+
+| What we do | Against |
+|---|---|
+| `max-width` limits a cell of a table, also below what its content needs | [CSS Tables, computing cell measures](https://drafts.csswg.org/css-tables-3/#computing-cell-measures): "max(min-width, min-content width)", without `max-width` |
+| `:empty` does not match an element with white space in it | [Selectors 4, the `:empty` pseudo-class](https://drafts.csswg.org/selectors-4/#the-empty-pseudo): white space does not count |
+
+If only the browsers differ, or only one of them, the text counts.
+
+*Rejected:* always the text, which would break pages; and always Chrome, which would make
+it the standard.
+*Cost:* the list has to be looked through when a standard changes.
 
 ---
 

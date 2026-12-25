@@ -61,6 +61,9 @@ impl Stack {
     }
 }
 
+/// How many names of a `font-family` count. Each piece of text looks through them.
+const MAX_FAMILIES: usize = 64;
+
 impl Fonts {
     /// The fonts that come with the browser.
     #[must_use]
@@ -92,14 +95,19 @@ impl Fonts {
 
     /// The fonts for a style, in the order in which they are tried for each letter.
     fn stack(&self, font: &FontStyle) -> &Stack {
-        let named = font.families.0.iter().find_map(|family| match family {
-            Family::Named(name) => {
-                let mut added = self.named.iter();
-                let found = added.find(|(added, _)| added.eq_ignore_ascii_case(name));
-                Some(&found?.1)
-            }
-            Family::Generic(_) => None,
-        });
+        let named = font
+            .families
+            .0
+            .iter()
+            .take(MAX_FAMILIES)
+            .find_map(|family| match family {
+                Family::Named(name) => {
+                    let mut added = self.named.iter();
+                    let found = added.find(|(added, _)| added.eq_ignore_ascii_case(name));
+                    Some(&found?.1)
+                }
+                Family::Generic(_) => None,
+            });
         named.unwrap_or(&self.all)
     }
 

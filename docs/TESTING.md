@@ -36,6 +36,10 @@ How the browser is checked. Which checks gate which milestone is in
   else than the standard. A new failure fails the run, and so does a listed test that passes, so
   the list can only be made shorter or be explained.
 
+- `tsr test:hostile` lays out pages made to be deep, wide or slow. Each has to be laid out
+  or to end with the error of a limit, without a crash, a hang or much memory. What
+  waits for another project is in the script, with the reason, and must still fail.
+
 ## Tasks
 
 Every check is a [tsr](https://tsr.opentechf.org) task, and CI runs the same ones.

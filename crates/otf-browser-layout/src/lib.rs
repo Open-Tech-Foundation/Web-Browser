@@ -54,6 +54,8 @@ pub enum LimitReached {
     Depth,
     /// More work than was given.
     Work,
+    /// The boxes and where they are take more than 1 GiB of memory.
+    Memory,
 }
 
 impl fmt::Display for LimitReached {
@@ -62,6 +64,7 @@ impl fmt::Display for LimitReached {
             Self::Boxes => "the page has too many boxes",
             Self::Depth => "the page has too many boxes inside each other",
             Self::Work => "the layout of the page takes too much work",
+            Self::Memory => "the layout of the page takes too much memory",
         })
     }
 }

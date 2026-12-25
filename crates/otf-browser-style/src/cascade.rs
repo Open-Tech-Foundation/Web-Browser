@@ -9,7 +9,7 @@ use otf_browser_css::{
 
 use crate::declaration::{Declared, Declaring, Keyword, Target};
 use crate::element::ElementRef;
-use crate::property::{Computed, FontStyle, INITIAL, Longhand, Property};
+use crate::property::{Computed, FontStyle, INITIAL, Longhand, Property, Recent};
 use crate::rules::Rules;
 use crate::sheet::{Attribute, Origin};
 use crate::shorthand::Piece;
@@ -22,17 +22,40 @@ use crate::values::{
 /// no value.
 const MAX_CHAIN: usize = 200;
 
-/// The page asks for more work than it may.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorkLimit;
+/// How much memory the styles of all elements may take, in bytes, as far as it is counted.
+const MAX_MEMORY: usize = 512 << 20;
 
-impl fmt::Display for WorkLimit {
+/// About how much each token of a value takes that is kept.
+const TOKEN_MEMORY: usize = 96;
+
+/// The work of an element that no rule is for, and of a rule that matches one, if a
+/// question to an element is 1.
+const ELEMENT_WORK: usize = 200;
+const MATCH_WORK: usize = 16;
+/// The same for each declaration in it.
+const DECLARATION_WORK: usize = 16;
+/// The same for reading a token of a value.
+const TOKEN_WORK: u64 = 8;
+
+/// The page asks for more than it may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitReached {
+    /// More work than was given.
+    Work,
+    /// The styles take more than 512 MiB of memory.
+    Memory,
+}
+
+impl fmt::Display for LimitReached {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the style sheets need too much work")
+        f.write_str(match self {
+            Self::Work => "the style sheets need too much work",
+            Self::Memory => "the styles of the page need too much memory",
+        })
     }
 }
 
-impl std::error::Error for WorkLimit {}
+impl std::error::Error for LimitReached {}
 
 /// A value, as part of what it was read from.
 #[derive(Clone, Debug)]
@@ -111,6 +134,9 @@ pub struct Cascade<'s, 'p> {
     root_font: FontSizes,
     measure: Measure<'s>,
     work: u64,
+    /// How many bytes the styles may still take.
+    memory: usize,
+    recent: Recent,
 }
 
 /// A rule that matches, or a `style` attribute.
@@ -143,6 +169,8 @@ impl<'s, 'p> Cascade<'s, 'p> {
             root_font: Measure(None).sizes(&INITIAL.font),
             measure: Measure(None),
             work: budget,
+            memory: MAX_MEMORY,
+            recent: Recent::default(),
         }
     }
 
@@ -160,25 +188,30 @@ impl<'s, 'p> Cascade<'s, 'p> {
     ///
     /// # Errors
     ///
-    /// If the budget is used up.
+    /// If the budget is used up, or the styles take too much memory.
     pub fn style(
         &mut self,
         element: ElementRef<'p>,
         parent: Option<&Style>,
-    ) -> Result<Style, WorkLimit> {
+    ) -> Result<Style, LimitReached> {
         // The highest specificity of each rule, for the element and each part of it.
         let mut found: BTreeMap<(Option<PseudoElement>, usize), Specificity> = BTreeMap::new();
+        let before = self.context.left();
+        self.spend(ELEMENT_WORK)?;
         for entry in self.rules.candidates(element) {
             if entry.selector.matches(element, &mut self.context) {
                 let pseudo = entry.selector.pseudo_element();
                 let specificity = found.entry((pseudo, entry.rule)).or_default();
                 *specificity = entry.selector.specificity().max(*specificity);
+                self.spend(MATCH_WORK)?;
             }
             self.spend(1)?;
         }
         if self.context.is_exhausted() {
-            return Err(WorkLimit);
+            return Err(LimitReached::Work);
         }
+        let asked = before.saturating_sub(self.context.left());
+        self.spend(usize::try_from(asked).unwrap_or(usize::MAX))?;
         let attribute = element.attribute("style").map(Attribute::new);
         let mut groups: BTreeMap<Option<PseudoElement>, Vec<Matched<'_>>> = BTreeMap::new();
         groups.entry(None).or_default();
@@ -221,9 +254,9 @@ impl<'s, 'p> Cascade<'s, 'p> {
         Ok(style)
     }
 
-    fn spend(&mut self, steps: usize) -> Result<(), WorkLimit> {
+    fn spend(&mut self, steps: usize) -> Result<(), LimitReached> {
         let steps = u64::try_from(steps).unwrap_or(u64::MAX);
-        self.work = self.work.checked_sub(steps).ok_or(WorkLimit)?;
+        self.work = self.work.checked_sub(steps).ok_or(LimitReached::Work)?;
         Ok(())
     }
 
@@ -233,7 +266,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
         &mut self,
         matched: &[Matched<'_>],
         parent: Option<&Style>,
-    ) -> Result<Style, WorkLimit> {
+    ) -> Result<Style, LimitReached> {
         let mut levels: Vec<Level> = [false, true]
             .into_iter()
             .flat_map(|important| {
@@ -291,7 +324,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
                 }
             }
         }
-        self.spend(count)?;
+        self.spend(count.saturating_mul(DECLARATION_WORK))?;
         let nothing = CustomProperties::default();
         let inherited = parent.map_or(&nothing, |parent| &parent.custom);
         let mut variables = Variables {
@@ -302,6 +335,7 @@ impl<'s, 'p> Cascade<'s, 'p> {
             open: Vec::new(),
             cycle: usize::MAX,
             left: self.work,
+            memory: self.memory,
         };
         let mut builder = Builder::new(parent, self.root_font, self.measure, &self.rules.device);
 
@@ -339,11 +373,24 @@ impl<'s, 'p> Cascade<'s, 'p> {
         for name in custom.keys() {
             variables.get(name);
         }
-        let Variables { known, left, .. } = variables;
+        let Variables {
+            known,
+            left,
+            memory,
+            ..
+        } = variables;
+        if memory == 0 {
+            return Err(LimitReached::Memory);
+        }
+        let tokens = self.work.saturating_sub(left) / TOKEN_WORK;
         self.work = left;
-        self.spend(properties.len().saturating_add(1))?;
+        let decided = properties.len().saturating_add(known.len());
+        self.spend(decided.saturating_mul(DECLARATION_WORK))?;
         let mut custom = Arc::clone(inherited);
+        let mut kept = 0;
         if !known.is_empty() {
+            // Each name with its value, and the tokens of those that were made here.
+            kept = inherited.len().saturating_add(known.len());
             self.spend(inherited.len())?;
             let all = Arc::make_mut(&mut custom);
             for (name, value) in known {
@@ -356,7 +403,17 @@ impl<'s, 'p> Cascade<'s, 'p> {
         if parent.is_none() {
             self.root_font = self.measure.sizes(&builder.computed.font);
         }
-        let (computed, has_items) = builder.finish();
+        let (mut computed, has_items) = builder.finish();
+        let fresh = computed.share(&mut self.recent);
+        if fresh > 0 || kept > 0 {
+            kept = kept.saturating_add(usize::try_from(tokens).unwrap_or(usize::MAX));
+        }
+        let memory = kept
+            .saturating_mul(TOKEN_MEMORY)
+            .saturating_add(fresh)
+            .saturating_add(size_of::<Style>());
+        let left = self.memory.checked_sub(memory);
+        self.memory = left.ok_or(LimitReached::Memory)?;
         Ok(Style {
             computed,
             custom,
@@ -628,15 +685,17 @@ struct Variables<'c, 'm> {
     /// The first of those that the last one needs, if there is any. All from there on
     /// need themselves, and have no value.
     cycle: usize,
-    /// How many tokens may still be made.
+    /// How much work may still be done.
     left: u64,
+    /// How many bytes the values that are made may still take.
+    memory: usize,
 }
 
 impl Variables<'_, '_> {
     /// Counts the work of reading a value.
     fn spend(&mut self, values: &Values<'_>) {
         let count = u64::try_from(values.count_tokens()).unwrap_or(u64::MAX);
-        self.left = self.left.saturating_sub(count);
+        self.left = self.left.saturating_sub(count.saturating_mul(TOKEN_WORK));
     }
 
     /// The value of a custom property, if it has one.
@@ -652,6 +711,9 @@ impl Variables<'_, '_> {
             return None;
         }
         let at = self.open.len();
+        // All of these were just looked through.
+        let steps = u64::try_from(at).unwrap_or(u64::MAX);
+        self.left = self.left.saturating_sub(steps.saturating_mul(2));
         if at >= MAX_CHAIN {
             return None;
         }
@@ -712,7 +774,7 @@ impl Variables<'_, '_> {
                 span,
             };
             if declared.has_variables {
-                if self.left == 0 {
+                if self.left == 0 || self.memory == 0 {
                     return Winner::Invalid;
                 }
                 let substituted = value
@@ -722,6 +784,8 @@ impl Variables<'_, '_> {
                     return Winner::Invalid;
                 };
                 value = Value::all_of(Arc::new(source));
+                let made = value.values().count_tokens().saturating_mul(TOKEN_MEMORY);
+                self.memory = self.memory.saturating_sub(made);
                 self.spend(&value.values());
             }
             match Keyword::read(&value.values()) {

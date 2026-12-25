@@ -14,7 +14,9 @@ use std::io::{BufWriter, Write, stdin, stdout};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_layout::{Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
+use otf_browser_page::{
+    Fonts, LAYOUT_WORK, STYLE_WORK, parse_document, scrolls_window, special, style_all,
+};
 use otf_browser_style::{PageState, Rules, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -58,13 +60,7 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
     };
     let sheets = [StyleSheet::user_agent()];
     let rules = Rules::new(&sheets, &device);
-    let styles = style_all(
-        &document,
-        &PageState::default(),
-        &rules,
-        fonts,
-        1_000_000_000,
-    )?;
+    let styles = style_all(&document, &PageState::default(), &rules, fonts, STYLE_WORK)?;
     let source = Source {
         document: &document,
         style: &|node| styles.get(&node),
@@ -90,7 +86,7 @@ fn positions(html: &str, fonts: &Fonts) -> Result<String, Box<dyn Error>> {
         width: Length::from_px(800.0),
         height: Length::from_px(600.0),
     };
-    let fragment = layout.run(window, fonts, 1_000_000)?;
+    let fragment = layout.run(window, fonts, LAYOUT_WORK)?;
     // An element in several lines has a part in each.
     let mut found: BTreeMap<String, [f64; 4]> = BTreeMap::new();
     let mut rest: Vec<(Length, Length, &Fragment)> = vec![(Length::ZERO, Length::ZERO, &fragment)];

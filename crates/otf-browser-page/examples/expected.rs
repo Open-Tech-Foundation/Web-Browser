@@ -23,7 +23,9 @@ use std::sync::Arc;
 use otf_browser_css::{Context, Contrast, Device, FontSizes, SelectorList, Units};
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_layout::{Fragment, Layout, Length, Natural, Point, Sides, Size, Source, Special};
-use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
+use otf_browser_page::{
+    Fonts, LAYOUT_WORK, STYLE_WORK, parse_document, scrolls_window, special, style_all,
+};
 use otf_browser_style::values::Position;
 use otf_browser_style::{Page, PageState, Property, Rules, Style, StyleSheet};
 
@@ -117,13 +119,7 @@ impl Laid {
             StyleSheet::new(&css, otf_browser_style::Origin::Author),
         ];
         let rules = Rules::new(&sheets, &device);
-        let styles = style_all(
-            &document,
-            &PageState::default(),
-            &rules,
-            fonts,
-            1_000_000_000,
-        )?;
+        let styles = style_all(&document, &PageState::default(), &rules, fonts, STYLE_WORK)?;
         let source = Source {
             document: &document,
             style: &|node| styles.get(&node),
@@ -135,7 +131,7 @@ impl Laid {
             width: Length::from_px(800.0),
             height: Length::from_px(600.0),
         };
-        let fragment = layout.run(window, fonts, 100_000_000)?;
+        let fragment = layout.run(window, fonts, LAYOUT_WORK)?;
         let boxes = measure(&layout, &fragment);
         Ok(Self {
             document,

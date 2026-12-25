@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::NodeId;
-use otf_browser_page::parse_document;
+use otf_browser_page::{STYLE_WORK, parse_document};
 use otf_browser_style::{
-    Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet, WorkLimit,
+    Cascade, LimitReached, Origin, Page, PageState, Property, Rules, Style, StyleSheet,
 };
 
 fn device(width: f64) -> Device {
@@ -36,7 +36,7 @@ fn styles(
     sheets: &[(Origin, &str)],
     width: f64,
     budget: u64,
-) -> Result<Vec<Style>, WorkLimit> {
+) -> Result<Vec<Style>, LimitReached> {
     let document = parse_document(html).expect("a page");
     let state = PageState::default();
     let page = Page::new(&document, &state);
@@ -209,7 +209,8 @@ fn all_is_for_all_but_two() {
 fn media_and_supports() {
     let css = "p{z-index:1} @media (width<500px){p{z-index:2} @media (width<300px){p{z-index:3}}}";
     for (width, expected) in [(800.0, "1"), (400.0, "2"), (200.0, "3")] {
-        let styles = styles("<p id=a>", &[(Origin::Author, css)], width, 1000).expect("little");
+        let styles =
+            styles("<p id=a>", &[(Origin::Author, css)], width, STYLE_WORK).expect("little");
         assert_eq!(show(&styles[0], "z-index"), expected);
     }
     for (condition, holds) in [
@@ -231,7 +232,7 @@ fn media_and_supports() {
 #[test]
 fn pseudo_elements_take_variables_from_their_element() {
     let css = "p{--x:1} p::before{z-index:var(--x)} p::after{--x:2;z-index:var(--x)}";
-    let styles = styles("<p id=a>", &[(Origin::Author, css)], 800.0, 1000).expect("little");
+    let styles = styles("<p id=a>", &[(Origin::Author, css)], 800.0, STYLE_WORK).expect("little");
     let parts = &styles[0].pseudo_elements;
     let found: Vec<String> = parts.iter().map(|(_, s)| show(s, "z-index")).collect();
     assert_eq!(found, ["1", "2"]);
@@ -328,7 +329,7 @@ fn hostile_style_sheets_end_soon() {
             "<p id=a><p id=b>",
             &[(Origin::Author, &css)],
             800.0,
-            1_000_000,
+            STYLE_WORK,
         );
         let time = start.elapsed();
         let start: String = css.chars().take(60).collect();

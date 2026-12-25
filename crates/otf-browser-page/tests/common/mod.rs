@@ -108,7 +108,10 @@ pub struct Laid {
 }
 
 pub fn lay_out(html: &str, work: u64) -> Result<Laid, LimitReached> {
-    let document = parse_document(html).expect("a page");
+    lay_out_document(parse_document(html).expect("a page"), work)
+}
+
+pub fn lay_out_document(document: Document, work: u64) -> Result<Laid, LimitReached> {
     let styles = styles(&document);
     let source = Source {
         document: &document,

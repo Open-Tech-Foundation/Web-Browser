@@ -168,7 +168,7 @@ The dedicated engine, in this order. Its design is in
 - [x] Grid
 - [x] Tables
 - [ ] `justify-self` and `justify-items` for blocks
-- [ ] Pages made to be deep, wide or slow
+- [x] Pages made to be deep, wide or slow
 
 *Done when:* the chosen Web Platform Tests for each part pass; random changes give
 the same result as a full layout; and a page made to be as deep and wide as possible

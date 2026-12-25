@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
 
 use otf_browser_css::Values;
@@ -77,6 +78,13 @@ macro_rules! properties {
             pub was_inline: bool,
         }
 
+        /// The groups that were last made, the newest first. Most elements look like one
+        /// shortly before them, but it is not worth it to look through all.
+        #[derive(Debug, Default)]
+        pub(crate) struct Recent {
+            $($group: VecDeque<Arc<$struct>>,)*
+        }
+
         impl Computed {
             /// What an element has if no rule says anything of it.
             pub(crate) fn inherit(parent: &Self) -> Self {
@@ -127,6 +135,23 @@ macro_rules! properties {
                 style
             }
 
+            /// Takes groups that are the same as those of an earlier element from there,
+            /// and tells how much memory the others take.
+            pub(crate) fn share(&mut self, recent: &mut Recent) -> usize {
+                let mut fresh = 0_usize;
+                $(if Arc::strong_count(&self.$group) == 1 {
+                    let mut others = recent.$group.iter();
+                    if let Some(same) = others.find(|other| **other == self.$group) {
+                        self.$group = Arc::clone(same);
+                    } else {
+                        fresh = fresh.saturating_add(size_of::<$struct>());
+                        recent.$group.truncate(RECENT.saturating_sub(1));
+                        recent.$group.push_front(Arc::clone(&self.$group));
+                    }
+                })*
+                fresh
+            }
+
             /// What has to be done if this style becomes the other one.
             #[must_use]
             pub fn impact(&self, new: &Self) -> Impact {
@@ -152,6 +177,9 @@ macro_rules! properties {
         }
     };
 }
+
+/// How many of each group [`Recent`] has.
+const RECENT: usize = 8;
 
 /// What has to be done after a change, the least first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

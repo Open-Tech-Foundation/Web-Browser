@@ -28,10 +28,17 @@ use otf_browser_dom::{Document, NodeId};
 use otf_browser_html::{LimitReached, Options, Parser};
 use otf_browser_layout::Special;
 use otf_browser_style::values::{Display, Overflow};
-use otf_browser_style::{Cascade, FontStyle, Page, PageState, Rules, Style, WorkLimit};
+use otf_browser_style::{Cascade, FontStyle, Page, PageState, Rules, Style};
 
 /// How many nodes a document may have, those not in the tree included.
 pub const MAX_NODES: usize = 1_000_000;
+
+/// How much work the styles of a page may be, for [`style_all`]. A page that takes all of
+/// it has made us work for some seconds.
+pub const STYLE_WORK: u64 = 600_000_000;
+
+/// The same for each time that a page is laid out, for [`run`](otf_browser_layout::Layout::run).
+pub const LAYOUT_WORK: u64 = 3_000_000;
 
 /// Parses a whole document, without scripts.
 ///
@@ -47,18 +54,18 @@ pub fn parse_document(html: &str) -> Result<Document, LimitReached> {
     Ok(parser.into_sink().into_document())
 }
 
-/// The style of every element. `work` is how much may be done for each.
+/// The style of every element. `work` is how much may be done for all.
 ///
 /// # Errors
 ///
-/// [`WorkLimit`].
+/// [`LimitReached`](otf_browser_style::LimitReached).
 pub fn style_all(
     document: &Document,
     state: &PageState,
     rules: &Rules<'_>,
     fonts: &Fonts,
     work: u64,
-) -> Result<HashMap<NodeId, Style>, WorkLimit> {
+) -> Result<HashMap<NodeId, Style>, otf_browser_style::LimitReached> {
     let page = Page::new(document, state);
     let measure = |font: &FontStyle| fonts.sizes(font);
     let mut cascade = Cascade::new(rules, work).with_fonts(&measure);

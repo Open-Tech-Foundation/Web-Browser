@@ -466,9 +466,15 @@ nothing. It exists from the first kind of layout on.
 
 ### 8.8 Limits
 
-Each update has a budget of work, counted in questions, lines and tracks of grids, and
-never in time, which would differ between machines (R9). Boxes, fragments and kept
-answers have limits too. Reaching one stops the page with an explanation.
+Each update has a budget of work, counted in questions, lines, letters and tracks of
+grids, and never in time, which would differ between machines (R9). Memory is counted
+in the same way, from the sizes of the boxes, the kept answers and the prepared text, and
+not measured. If answers from before fill it, they are given up, and the layout starts
+again without them, so that a page never fails because of what was there earlier.
+
+The styles count their work and memory likewise. Elements that look the same share the
+parts of their style. The numbers are in [SPEC §11](SPEC.md#11-limits). Reaching a limit
+stops the page with an explanation.
 
 ### 8.9 Left for later
 

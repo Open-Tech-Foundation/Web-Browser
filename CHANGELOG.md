@@ -35,6 +35,9 @@
   is drawn yet.
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
   area, with a list of the known failures and why they fail.
+- Limits on the work and memory of styles and layout, counted so that a page ends in the
+  same way on every machine, and `tsr test:hostile`, which lays out pages made to be deep,
+  wide or slow.
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
 - `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
 - `text-indent` only for the first lines of a block, justified text beside floating boxes,

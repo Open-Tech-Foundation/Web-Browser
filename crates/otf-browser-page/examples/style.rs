@@ -14,7 +14,7 @@ use std::io::{BufWriter, Write, stdin, stdout};
 
 use otf_browser_css::{Context, Contrast, Device, FontSizes, SelectorList, Source, Units};
 use otf_browser_dom::{Document, NodeData, NodeId};
-use otf_browser_page::parse_document;
+use otf_browser_page::{STYLE_WORK, parse_document};
 use otf_browser_style::{Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -88,7 +88,7 @@ fn value(
     let mut path: Vec<NodeId> =
         std::iter::successors(Some(node), |node| document.parent(*node)).collect();
     path.reverse();
-    let mut cascade = Cascade::new(&rules, 10_000_000);
+    let mut cascade = Cascade::new(&rules, STYLE_WORK);
     let mut style: Option<Style> = None;
     for element in path.into_iter().filter_map(|node| page.element(node)) {
         style = Some(cascade.style(element, style.as_ref())?);

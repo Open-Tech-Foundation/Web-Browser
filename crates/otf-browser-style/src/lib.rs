@@ -23,7 +23,7 @@ mod shorthand;
 mod state;
 pub mod values;
 
-pub use cascade::{Cascade, CustomProperties, MeasureFont, Style, Value, WorkLimit};
+pub use cascade::{Cascade, CustomProperties, LimitReached, MeasureFont, Style, Value};
 pub use element::{ElementRef, Page, PageState};
 pub use property::{
     AreaStyle, BorderBoxStyle, BoxStyle, Computed, DirectionStyle, FlexStyle, FontStyle, GridStyle,

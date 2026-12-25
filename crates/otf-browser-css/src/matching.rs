@@ -53,6 +53,13 @@ pub trait Element: Copy + Eq + Hash {
     fn is(&self, state: State) -> bool;
 }
 
+/// How many places of elements are kept. With more, all are given up: it takes work to
+/// find them again, but no page can fill the memory.
+const MAX_PLACES: usize = 500_000;
+
+/// The work of finding and keeping one place, if a question is 1.
+const PLACE_WORK: u64 = 16;
+
 /// What many questions to one unchanged document have in common.
 ///
 /// Some selectors ask for much work, such as `:has()` in each of many elements, and
@@ -128,6 +135,12 @@ impl<'s, E: Element> Context<'s, E> {
         self.left == 0
     }
 
+    /// How much is left of the budget.
+    #[must_use]
+    pub fn left(&self) -> u64 {
+        self.left
+    }
+
     fn spend(&mut self) -> bool {
         self.left = self.left.saturating_sub(1);
         self.left > 0
@@ -137,6 +150,9 @@ impl<'s, E: Element> Context<'s, E> {
     fn place(&mut self, element: E, group: Group<'s>, from_end: bool) -> i32 {
         if let Some(place) = self.places.get(&(group, from_end, element)) {
             return *place;
+        }
+        if self.places.len() > MAX_PLACES {
+            self.places.clear();
         }
         // All of them at once: they will be asked for too.
         let step = |e: &E| if from_end { e.next() } else { e.previous() };
@@ -157,10 +173,12 @@ impl<'s, E: Element> Context<'s, E> {
             siblings.push(after);
             last = after;
         }
+        let mut own = 0;
         let mut count = 0_i32;
         let mut types: HashMap<&str, Vec<(&E, i32)>> = HashMap::new();
         for sibling in &siblings {
-            if !self.spend() {
+            self.left = self.left.saturating_sub(PLACE_WORK);
+            if self.is_exhausted() {
                 return 0;
             }
             let place = match group {
@@ -190,12 +208,12 @@ impl<'s, E: Element> Context<'s, E> {
                 }
                 Group::Matching(_) => 0,
             };
+            if *sibling == element {
+                own = place;
+            }
             self.places.insert((group, from_end, *sibling), place);
         }
-        self.places
-            .get(&(group, from_end, element))
-            .copied()
-            .unwrap_or(0)
+        own
     }
 }
 

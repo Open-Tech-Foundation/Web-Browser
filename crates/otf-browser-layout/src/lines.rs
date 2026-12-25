@@ -10,7 +10,7 @@ use otf_browser_style::{BoxStyle, Computed};
 
 use crate::block::{Flow, Inner};
 use crate::boxes::{Content, Item, LayoutBox, Lines};
-use crate::engine::{self, Answer, Cx, Room, Widths};
+use crate::engine::{self, Answer, Cx, Held, Room, Widths};
 use crate::floats::{Side, cleared};
 use crate::positioned::{self, Waiting};
 use crate::sizes::{Edges, margins, widths_outside};
@@ -42,6 +42,9 @@ enum Edge {
     Bottom,
 }
 
+/// About how many bytes each byte of a text takes once it is shaped.
+const TEXT_MEMORY: usize = 128;
+
 /// A paragraph, and what its parts are for.
 struct Text<'a> {
     prepared: Rc<dyn Prepared + 'a>,
@@ -58,6 +61,8 @@ struct Text<'a> {
     ends_with_break: bool,
     /// How far the first line is moved in.
     indent: Length,
+    /// What the prepared text takes.
+    memory: Option<Held<'a>>,
 }
 
 /// A box that is in no line, but has a place in the text.
@@ -198,6 +203,7 @@ impl<'a> Text<'a> {
         let mut open: Vec<(usize, Around)> = Vec::new();
         let root = around(&source.style, Length::ZERO, None);
         let mut text = Self {
+            memory: None,
             prepared: Rc::new(Nothing),
             strut: root.metrics.in_line(),
             pieces: Vec::new(),
@@ -354,8 +360,11 @@ impl<'a> Text<'a> {
         cx.charge(if lines.text.len() > MAX_TEXT {
             usize::MAX
         } else {
-            lines.text.len().saturating_add(lines.items.len())
+            // To shape a letter is a quarter of a question, and a box in a line is two.
+            let items = lines.items.len().saturating_mul(32);
+            lines.text.len().saturating_mul(4).saturating_add(items)
         });
+        text.memory = Some(Held::new(cx, lines.text.len().saturating_mul(TEXT_MEMORY)));
         if cx.is_over() {
             return None;
         }

@@ -12,7 +12,7 @@ use crate::Length;
 pub const OBJECT: char = '\u{fffc}';
 
 /// The longest text of a paragraph, in bytes. Laying out a longer one is too much work.
-pub const MAX_TEXT: usize = 1 << 24;
+pub const MAX_TEXT: usize = 1 << 22;
 
 /// Shapes and measures text.
 pub trait TextMeasure {
