@@ -128,6 +128,8 @@ pub(crate) enum Item {
     Close { id: BoxId, is_last: bool },
     /// Text in the style of a box.
     Text { id: BoxId, range: Range<usize> },
+    /// Characters that stand for the `unicode-bidi` of a box, in the style of another.
+    Controls { id: BoxId, range: Range<usize> },
     /// A box that stands in the line like a letter.
     Atom { id: BoxId, range: Range<usize> },
     /// A floating or absolutely positioned box, whose place depends on the line.
@@ -140,7 +142,7 @@ impl Item {
     pub(crate) fn id(&self) -> BoxId {
         match self {
             Self::Open { id, .. } | Self::Close { id, .. } | Self::Text { id, .. } => *id,
-            Self::Atom { id, .. } | Self::Break { id, .. } => *id,
+            Self::Atom { id, .. } | Self::Break { id, .. } | Self::Controls { id, .. } => *id,
             Self::Apart(id) => *id,
         }
     }

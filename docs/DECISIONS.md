@@ -352,6 +352,33 @@ If only the browsers differ, or only one of them, the text counts.
 it the standard.
 *Cost:* the list has to be looked through when a standard changes.
 
+## D43: One call to Fonts may take 131,072 steps
+
+2026-12-29. **Proposed.** The engine cannot stop a call to Fonts halfway, so Fonts counts
+its own work, and gives up beyond a limit that we set. That ends the layout of the page,
+as [ARCHITECTURE §8.8](ARCHITECTURE.md#88-limits) has it. `tsr measure:text` finds the
+longest text of eight kinds under a limit, and the slowest calls for it. On the
+maintainer's machine:
+
+| Limit | Longest paragraph of words | Slowest call of all kinds |
+|---|---|---|
+| 8,192 | 7 KB | 9 ms |
+| 16,384 | 13 KB | 18 ms |
+| 32,768 | 27 KB | 36 ms |
+| **131,072** | **109 KB** | **about 160 ms** |
+
+The aim was that a call ends well within a frame, which is 16.7 ms. Only the first limit
+does that, and then a page with a paragraph, a listing or a plain text of more than 7 KB
+in one `<pre>` is refused. Many honest pages have those. So this limit allows about
+100 KB. A text over it is refused, within some milliseconds for plain words.
+
+*Rejected:* 8,192, for those pages; and the 16,777,216 of Fonts itself, which take
+seconds.
+*Cost:* a page can hold up its own process for about ten frames with each call. The
+browser's interface is in another process, and does not wait for it. The slowest call is
+the least width of a paragraph; if Fonts makes that faster, or does it in parts, the
+limit can be looked at again.
+
 ---
 
 ## Open questions

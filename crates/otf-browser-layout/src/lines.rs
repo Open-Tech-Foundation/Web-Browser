@@ -14,7 +14,9 @@ use crate::engine::{self, Answer, Cx, Held, Room, Widths};
 use crate::floats::{Side, cleared};
 use crate::positioned::{self, Waiting};
 use crate::sizes::{Edges, margins, widths_outside};
-use crate::text::{InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared, Run};
+use crate::text::{
+    InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared, Run, TextError,
+};
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
 /// A box that stands in a line like a letter.
@@ -199,7 +201,6 @@ impl<'a> Text<'a> {
             metrics: cx.text.metrics(style),
             size: style.font.size.0,
         };
-        let is_rtl = source.style.direction.direction == TextDirection::Rtl;
         let mut open: Vec<(usize, Around)> = Vec::new();
         let root = around(&source.style, Length::ZERO, None);
         let mut text = Self {
@@ -232,6 +233,7 @@ impl<'a> Text<'a> {
                     let raise = raise_of(&inner.style, metrics, outside, above, below);
                     let left = [margin.left, edges.border.left, edges.padding.left];
                     let right = [margin.right, edges.border.right, edges.padding.right];
+                    let is_rtl = inner.is_rtl();
                     let start = if is_rtl { right } else { left };
                     let part = InlinePart {
                         id,
@@ -267,7 +269,9 @@ impl<'a> Text<'a> {
                         }
                     }
                 }
-                Item::Text { range, .. } | Item::Break { range, .. } => {
+                Item::Text { range, .. }
+                | Item::Break { range, .. }
+                | Item::Controls { range, .. } => {
                     at = range.end;
                     let raise = outside.raise;
                     pieces.push(Piece {
@@ -275,6 +279,7 @@ impl<'a> Text<'a> {
                         kind: PieceKind::Text {
                             style: &inner.style,
                             raise,
+                            is_inserted: matches!(item, Item::Controls { .. }),
                         },
                     });
                     text.pieces.push(Part {
@@ -368,7 +373,7 @@ impl<'a> Text<'a> {
         if cx.is_over() {
             return None;
         }
-        text.prepared = cx.text.prepare(&paragraph)?.into();
+        text.prepared = cx.text_answer(cx.text.prepare(&paragraph))?.into();
         Some(text)
     }
 
@@ -429,7 +434,8 @@ impl<'a> Text<'a> {
         let (at, mut x, to_left) = before?;
         if !goes_on {
             // What is there in the next line, and has it the same direction?
-            let next = self.prepared.line(line.next, Length::ZERO, Length::ZERO)?;
+            let next = self.prepared.line(line.next, Length::ZERO, Length::ZERO);
+            let next = cx.text_answer(next)??;
             cx.charge(next.next.saturating_sub(line.next).saturating_add(64));
             let glyphs = |run: &Run| run.glyphs.iter().map(|glyph| glyph.byte).min();
             let first = next.runs.iter().min_by_key(|run| glyphs(run));
@@ -515,12 +521,12 @@ fn sum(lengths: [Length; 3]) -> Length {
 struct Nothing;
 
 impl Prepared for Nothing {
-    fn least_width(&self) -> Length {
-        Length::ZERO
+    fn least_width(&self) -> Result<Length, TextError> {
+        Ok(Length::ZERO)
     }
 
-    fn line(&self, _: usize, _: Length, _: Length) -> Option<Line> {
-        None
+    fn line(&self, _: usize, _: Length, _: Length) -> Result<Option<Line>, TextError> {
+        Ok(None)
     }
 }
 
@@ -611,7 +617,8 @@ pub(crate) async fn add<'a>(
         let (line, aligned) = 'again: loop {
             cx.charge(64);
             let x = gap.left - flow.x;
-            let Some(line) = text.prepared.line(at, x, gap.width().or_zero()) else {
+            let line = text.prepared.line(at, x, gap.width().or_zero());
+            let Some(line) = cx.text_answer(line).flatten() else {
                 // Nothing can be set here, which leaves the boxes.
                 break 'lines;
             };
@@ -653,7 +660,7 @@ pub(crate) async fn add<'a>(
                     let left = (gap.width() - float.width()).or_zero();
                     cx.charge(line.next.saturating_sub(at));
                     let stays = || {
-                        let line = text.prepared.line(at, x, left);
+                        let line = cx.text_answer(text.prepared.line(at, x, left)).flatten();
                         line.is_some_and(|line| line.next >= byte && line.width + indent <= left)
                     };
                     if before + indent + float.width() <= gap.width() && stays() {
@@ -1033,7 +1040,8 @@ pub(crate) async fn widths<'a>(
     let has_objects = !least.is_empty();
     let mut text = Text::new(cx, source, lines, Length::ZERO, least);
     if let Some(text) = &text {
-        all.least = all.least.max(text.prepared.least_width());
+        let least = cx.text_answer(text.prepared.least_width());
+        all.least = all.least.max(least.unwrap_or_default());
     }
     if has_objects {
         text = Text::new(cx, source, lines, Length::ZERO, wide);
@@ -1045,7 +1053,8 @@ pub(crate) async fn widths<'a>(
     let (mut at, length) = (0, lines.text.len());
     if let Some(text) = &mut text {
         while text.may_go_on(at, length)
-            && let Some(line) = text.prepared.line(at, Length::ZERO, Length::MAX)
+            && let line = text.prepared.line(at, Length::ZERO, Length::MAX)
+            && let Some(line) = cx.text_answer(line).flatten()
         {
             cx.charge(64);
             cx.go_on().await;

@@ -15,7 +15,7 @@ use crate::sheet::{Attribute, Origin};
 use crate::shorthand::Piece;
 use crate::values::{
     BorderStyle, Color, Display, Float, LineHeight, Outside, Overflow, Pixels, Position, Reader,
-    TextAlign, TextDirection,
+    TextAlign, TextAlignLast, TextDirection,
 };
 
 /// How many custom properties may each need the one before. One that needs more has
@@ -577,18 +577,39 @@ impl<'b> Builder<'b> {
             ] = widths;
         }
 
-        if self.computed.text.align == TextAlign::MatchParent {
-            let parent = self.parent.map_or(&*INITIAL, |parent| &parent.computed);
-            let is_ltr = parent.direction.direction == TextDirection::Ltr;
-            Arc::make_mut(&mut self.computed.text).align = match (parent.text.align, is_ltr) {
-                (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Left,
-                (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Right,
-                (align, _) => align,
-            };
-        }
+        self.match_parent();
 
         let has_items = display.has_items() || display == Display::Contents && is_item;
         (self.computed, has_items)
+    }
+
+    /// `match-parent`: as the parent, whose sides are real ones now.
+    fn match_parent(&mut self) {
+        let text = &self.computed.text;
+        let is_last = text.align_last == TextAlignLast::MatchParent;
+        if text.align == TextAlign::MatchParent || is_last {
+            let parent = self.parent.map_or(&*INITIAL, |parent| &parent.computed);
+            let is_ltr = parent.direction.direction == TextDirection::Ltr;
+            let text = Arc::make_mut(&mut self.computed.text);
+            if text.align == TextAlign::MatchParent {
+                text.align = match (parent.text.align, is_ltr) {
+                    (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Left,
+                    (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Right,
+                    (align, _) => align,
+                };
+            }
+            if is_last {
+                text.align_last = match (parent.text.align_last, is_ltr) {
+                    (TextAlignLast::Start, true) | (TextAlignLast::End, false) => {
+                        TextAlignLast::Left
+                    }
+                    (TextAlignLast::Start, false) | (TextAlignLast::End, true) => {
+                        TextAlignLast::Right
+                    }
+                    (align, _) => align,
+                };
+            }
+        }
     }
 }
 

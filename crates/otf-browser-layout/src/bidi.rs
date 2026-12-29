@@ -110,7 +110,7 @@ impl Bidi {
             lines.text.push_str(around.codes.end);
             let range = start..lines.text.len();
             let id = around.outside;
-            lines.items.push(Item::Text { id, range });
+            lines.items.push(Item::Controls { id, range });
         }
     }
 
@@ -137,16 +137,16 @@ impl Bidi {
             // Before the box: what is in it alone tells where its edges are.
             if let Some(order) = around.order {
                 let at = order.saturating_add(added).min(lines.items.len());
-                lines.items.insert(at, Item::Text { id, range });
+                lines.items.insert(at, Item::Controls { id, range });
                 added = added.saturating_add(1);
-            } else if let Some(Item::Text { range: last, .. }) = lines.items.last_mut()
+            } else if let Some(Item::Controls { range: last, .. }) = lines.items.last_mut()
                 && last.end == range.start
                 && start > 0
                 && added > 0
             {
                 last.end = range.end;
             } else {
-                lines.items.push(Item::Text { id, range });
+                lines.items.push(Item::Controls { id, range });
                 added = added.saturating_add(1);
             }
         }

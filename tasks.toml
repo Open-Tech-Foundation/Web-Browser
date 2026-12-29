@@ -102,6 +102,11 @@ run = "python3 -I scripts/check-chrome.py"
 [tasks."chrome:fonts"]
 run = "python3 -I scripts/chrome-fonts.py"
 
+# How long a call to Fonts takes under the limit of its work (docs/DECISIONS.md, D43). By
+# hand, with other limits after `--`.
+[tasks."measure:text"]
+run = "cargo run --release --locked -p otf-browser-page --example text_work"
+
 # Every fuzz target for 30 seconds, side by side. Needs a nightly toolchain and
 # cargo-fuzz.
 [tasks.fuzz]

@@ -39,6 +39,7 @@ DIFFERENT = [(*(re.compile(pattern) for pattern in patterns), why) for *patterns
     (".*", ".*", r"stretch\(", "are only drafts"),
     (".*", "word-break", "keep-hangul|auto-phrase|manual", "are only drafts"),
     (".*", "text-align", "justify-all", "are only drafts"),
+    ("computed", "text-align-last", "match-parent", "want the keyword, where the standard has the side of the parent"),
     (".*", "(justify|place)-items", "legacy", "are for older pages, or for mathematics"),
     (".*", "text-(transform|justify)", "math-auto|distribute", "are for older pages, or for mathematics"),
     ("computed", "(margin|padding|(block|inline)-size).*", "%|auto|content", LAYOUT),

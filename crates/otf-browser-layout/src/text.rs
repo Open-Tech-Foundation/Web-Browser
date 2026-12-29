@@ -19,20 +19,44 @@ pub trait TextMeasure {
     /// The height of the first font of a style.
     fn metrics(&self, style: &Computed) -> Metrics;
 
-    /// Does all for a paragraph that does not depend on the width of its lines. There is
-    /// none if it cannot be laid out.
-    fn prepare<'a>(&'a self, paragraph: &Paragraph<'a>) -> Option<Box<dyn Prepared + 'a>>;
+    /// Does all for a paragraph that does not depend on the width of its lines.
+    ///
+    /// # Errors
+    ///
+    /// [`TextError`].
+    fn prepare<'a>(
+        &'a self,
+        paragraph: &Paragraph<'a>,
+    ) -> Result<Box<dyn Prepared + 'a>, TextError>;
+}
+
+/// Why text was not laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextError {
+    /// It takes more work than one call may. That ends the layout of the page, with
+    /// [`LimitReached::Work`](crate::LimitReached::Work).
+    TooMuchWork,
+    /// It cannot be laid out, so there are no lines.
+    Unusable,
 }
 
 /// A paragraph that can be laid out line by line.
 pub trait Prepared {
     /// The least width that it fits in, the indent included.
-    fn least_width(&self) -> Length;
+    ///
+    /// # Errors
+    ///
+    /// [`TextError`].
+    fn least_width(&self) -> Result<Length, TextError>;
 
     /// The line that begins at a byte of the text, in some width that begins at `x`.
     /// There is none at the end of the text. This changes nothing, so a line can be
     /// tried.
-    fn line(&self, at: usize, x: Length, width: Length) -> Option<Line>;
+    ///
+    /// # Errors
+    ///
+    /// [`TextError`].
+    fn line(&self, at: usize, x: Length, width: Length) -> Result<Option<Line>, TextError>;
 }
 
 /// How high a font is, and a line of it, in the style that was asked for.
@@ -94,6 +118,9 @@ pub enum PieceKind<'a> {
         style: &'a Computed,
         /// How far it is above the baseline of the block.
         raise: Length,
+        /// Whether these are characters that only stand for `unicode-bidi`, and are not in
+        /// the document.
+        is_inserted: bool,
     },
     /// A box that stands in the line like a letter.
     Object {
@@ -115,7 +142,7 @@ pub struct InlineBox<'a> {
     pub inside: Option<usize>,
     /// What is in it. That may be nothing.
     pub range: Range<usize>,
-    /// Its margin, border and padding on the side where text begins.
+    /// Its margin, border and padding on the side where text begins in its own direction.
     pub start: [Length; 3],
     /// The same on the other side.
     pub end: [Length; 3],

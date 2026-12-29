@@ -18,7 +18,7 @@ tests are written into the spec and architecture, and approved, before its code.
 | [M3](#m3-network) | Loads pages over HTTPS | — |
 | [M4](#m4-first-page) | **Shows a simple real page, end to end** | — |
 | [M5](#m5-css) | Real stylesheets | — |
-| [M6](#m6-layout) | The layout engine for stage 1 | — |
+| [M6](#m6-layout) | The layout engine for stage 1 | Done |
 | [M7](#m7-paint-images-and-fonts) | Pages look right | — |
 | [M8](#m8-the-browser) | Everything around the page | — |
 | [M9](#m9-initial-release) | **Initial release: Read** | — |
@@ -163,8 +163,8 @@ The dedicated engine, in this order. Its design is in
 - [x] Fonts: ascent and descent in whole pixels, for lines, inline boxes and
   `vertical-align` (upstream)
 - [x] `unicode-bidi`
-- [ ] `text-align-last` (waits for Fonts)
-- [ ] Fonts: the sides of an inline box by its own direction, spaces that end a line before
+- [x] `text-align-last`
+- [x] Fonts: the sides of an inline box by its own direction, spaces that end a line before
   a bidi control, and long lines with many inline boxes (upstream)
 - [x] `position`, the rule for `sticky`, and how far each box can be scrolled
 - [x] Flexbox

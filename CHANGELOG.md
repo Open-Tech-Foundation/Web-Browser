@@ -41,7 +41,13 @@
 - Inline boxes at the top and bottom of their line, with `vertical-align`.
 - `align-self` and `justify-self` for boxes with `position: absolute` or `fixed`.
 - `justify-self` and `justify-items` for blocks.
-- `unicode-bidi`, and with it `<bdi>`, `<bdo>` and the `dir` attribute in a line.
+- `unicode-bidi`, and with it `<bdi>`, `<bdo>` and the `dir` attribute in a line. An inline
+  box begins on the side of its own direction.
+- `text-align-last`.
+- White space between other text after a `<col>` in a `<template>` is kept.
+- A limit on the work for the text of one paragraph, so that no single call holds up a page
+  for long.
+- `tsr fuzz` fails for a target if too few of its inputs reach what it tests.
 - `text-indent` only for the first lines of a block, justified text beside floating boxes,
   and the place of floating and positioned boxes where a line ends, also between text of
   both directions.
@@ -53,8 +59,6 @@
   flexbox that wraps are as wide as all their lines.
 - An item of a flexbox that cannot shrink, and whose `flex-basis` is a percentage or its
   content, can be as narrow as its longest word where the smallest width is asked for.
-- White space between other text after a `<col>` in a `<template>` is kept.
-- `tsr fuzz` fails for a target if too few of its inputs reach what it tests.
 - Text is set by OTF Fonts 0.11, from crates.io.
 - A grid that repeats columns with `auto-fill` or `auto-fit` counts a percentage in its
   `max-width` or padding when it is as wide as its content.

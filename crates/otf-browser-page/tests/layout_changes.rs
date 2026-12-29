@@ -117,6 +117,9 @@ const STYLES: &[&str] = &[
     "vertical-align:super",
     "line-height:40px",
     "text-align:center",
+    "text-align-last:end",
+    "text-align:right;text-align-last:justify",
+    "text-align-last:match-parent",
 ];
 const NAMES: &[&str] = &[
     "div", "div", "div", "span", "b", "p", "img", "br", "table", "tr", "td", "td",

@@ -538,3 +538,22 @@ const LOGICAL: &[(&str, Longhand)] = {
         ("grid-column-gap", same(P::ColumnGap)),
     ]
 };
+
+impl TextStyle {
+    /// How the last line is aligned, and each one before a break:
+    /// [CSS Text 4](https://drafts.csswg.org/css-text-4/#text-align-last-property).
+    #[must_use]
+    pub fn last_line(&self) -> TextAlign {
+        match (self.align_last, self.align) {
+            (TextAlignLast::Auto, TextAlign::Justify) | (TextAlignLast::Start, _) => {
+                TextAlign::Start
+            }
+            (TextAlignLast::Auto | TextAlignLast::MatchParent, align) => align,
+            (TextAlignLast::End, _) => TextAlign::End,
+            (TextAlignLast::Left, _) => TextAlign::Left,
+            (TextAlignLast::Right, _) => TextAlign::Right,
+            (TextAlignLast::Center, _) => TextAlign::Center,
+            (TextAlignLast::Justify, _) => TextAlign::Justify,
+        }
+    }
+}

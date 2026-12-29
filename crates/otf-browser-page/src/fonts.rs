@@ -5,16 +5,20 @@ use std::sync::Arc;
 use otf_browser_css::FontSizes;
 use otf_browser_layout::Length;
 use otf_browser_layout::text::{
-    Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextMeasure,
+    Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextError, TextMeasure,
 };
 use otf_browser_style::values::{
-    self, Family, FontKerning, TabSize, TextAlign, TextDirection, TextWrapMode, UnicodeBidi,
-    WhiteSpaceCollapse,
+    self, Family, FontKerning, TabSize, TextAlign, TextAlignLast, TextDirection, TextWrapMode,
+    UnicodeBidi, WhiteSpaceCollapse,
 };
 use otf_browser_style::{Computed, FontStyle};
 use otf_fonts_core::{Font, Tag, Variations};
 use otf_fonts_layout as set;
 use otf_fonts_shape::{Direction, Feature, ShapeOptions, Shaper};
+
+/// The most work of one call to Fonts, in its steps: about 100 KB of text in one paragraph
+/// (D43). `examples/text_work.rs` measures how long that takes.
+pub const TEXT_WORK: u64 = 1 << 17;
 
 /// The least size that Fonts takes. Letters of size 0 get this one, and no room to speak
 /// of.
@@ -235,16 +239,24 @@ impl TextMeasure for Fonts {
         }
     }
 
-    fn prepare<'a>(&'a self, paragraph: &Paragraph<'a>) -> Option<Box<dyn Prepared + 'a>> {
+    fn prepare<'a>(
+        &'a self,
+        paragraph: &Paragraph<'a>,
+    ) -> Result<Box<dyn Prepared + 'a>, TextError> {
         let block = paragraph.style;
         let text = &block.text;
         let spans: Vec<set::Span<'a>> = (paragraph.pieces.iter())
             .map(|piece| {
                 let range = piece.range.clone();
                 match piece.kind {
-                    PieceKind::Text { style, raise } => {
+                    PieceKind::Text {
+                        style,
+                        raise,
+                        is_inserted,
+                    } => {
                         let shift = set::BaselineShift::Length(px(raise));
                         set::Span::text(range, self.style(style).baseline_shift(shift))
+                            .inserted_controls(is_inserted)
                     }
                     PieceKind::Object {
                         width,
@@ -261,6 +273,7 @@ impl TextMeasure for Fonts {
             .map(|inline| {
                 let new = set::InlineBox::new(inline.range.clone())
                     .edges(edge(inline.start), edge(inline.end))
+                    .direction(direction_of(inline.style))
                     .white_space(white_space(inline.style));
                 match inline.inside {
                     Some(index) if inline.range.is_empty() => new.inside(index),
@@ -270,37 +283,54 @@ impl TextMeasure for Fonts {
             .collect();
 
         let size = size(block);
-        let direction = match block.direction.direction {
-            TextDirection::Ltr => Direction::LeftToRight,
-            TextDirection::Rtl => Direction::RightToLeft,
-        };
-        let mut shape = ShapeOptions::new(size).direction(direction);
+        let mut shape = ShapeOptions::new(size).direction(direction_of(block));
         if block.boxes.unicode_bidi == UnicodeBidi::Plaintext {
             // The first letter that has one tells it, for each paragraph.
             shape.direction = None;
         }
         shape.max_len = MAX_TEXT;
-        let align = match text.align {
-            TextAlign::Start | TextAlign::MatchParent => set::Align::Start,
-            TextAlign::End => set::Align::End,
-            TextAlign::Left => set::Align::Left,
-            TextAlign::Right => set::Align::Right,
-            TextAlign::Center => set::Align::Center,
-            TextAlign::Justify => set::Align::Justify,
-        };
         let mut options = set::LayoutOptions::new(size)
             .line_height(line_height(block))
-            .align(align)
+            .align(align(text.align))
             .whole_pixels(true)
             .indent(px(paragraph.indent))
             .shape(shape);
         options.white_space = white_space(block);
+        options.max_work = TEXT_WORK;
+        if text.align_last != TextAlignLast::Auto {
+            options.align_last = Some(align(text.last_line()));
+        }
         if let TabSize::Spaces(spaces) = text.tab_size {
             options.tab_size = narrow(spaces);
         }
         let prepared =
             set::Paragraph::new(paragraph.text, &self.style(block), &spans, &boxes, &options);
-        Some(Box::new(Shaped(prepared.ok()?)))
+        Ok(Box::new(Shaped(prepared.map_err(|e| why(&e))?)))
+    }
+}
+
+fn direction_of(style: &Computed) -> Direction {
+    match style.direction.direction {
+        TextDirection::Ltr => Direction::LeftToRight,
+        TextDirection::Rtl => Direction::RightToLeft,
+    }
+}
+
+fn align(align: TextAlign) -> set::Align {
+    match align {
+        TextAlign::Start | TextAlign::MatchParent => set::Align::Start,
+        TextAlign::End => set::Align::End,
+        TextAlign::Left => set::Align::Left,
+        TextAlign::Right => set::Align::Right,
+        TextAlign::Center => set::Align::Center,
+        TextAlign::Justify => set::Align::Justify,
+    }
+}
+
+fn why(error: &set::Error) -> TextError {
+    match error {
+        set::Error::TooMuchWork { .. } => TextError::TooMuchWork,
+        _ => TextError::Unusable,
     }
 }
 
@@ -308,15 +338,17 @@ impl TextMeasure for Fonts {
 struct Shaped<'a>(set::Paragraph<'a>);
 
 impl Prepared for Shaped<'_> {
-    fn least_width(&self) -> Length {
-        let width = self.0.min_content_width();
-        width.map_or(Length::ZERO, |width| Length::to_hold(width.into()))
+    fn least_width(&self) -> Result<Length, TextError> {
+        let width = self.0.min_content_width().map_err(|e| why(&e))?;
+        Ok(Length::to_hold(width.into()))
     }
 
-    fn line(&self, at: usize, x: Length, width: Length) -> Option<Line> {
+    fn line(&self, at: usize, x: Length, width: Length) -> Result<Option<Line>, TextError> {
         let most = px(width);
         let options = set::LineOptions::new(most).at(px(x), 0.0);
-        let laid = self.0.line(at, &options).ok()??;
+        let Some(laid) = self.0.line(at, &options).map_err(|e| why(&e))? else {
+            return Ok(None);
+        };
         let set::Line {
             runs,
             atoms,
@@ -353,7 +385,7 @@ impl Prepared for Shaped<'_> {
                 glyphs: glyphs.collect(),
             })
         });
-        Some(Line {
+        Ok(Some(Line {
             next: laid.next,
             x: length(x),
             width: Length::to_hold(width.into()),
@@ -371,6 +403,6 @@ impl Prepared for Shaped<'_> {
                     (fragment.index, length(border.start), length(border.end))
                 })
                 .collect(),
-        })
+        }))
     }
 }

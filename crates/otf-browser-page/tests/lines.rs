@@ -563,3 +563,66 @@ fn boxes_with_unicode_bidi_and_nothing_else_make_no_line() {
         &["p: 0 0 100 20"],
     );
 }
+
+#[test]
+fn the_last_line_is_aligned_by_text_align_last() {
+    let i = "<i id=a></i>";
+    for (style, expected) in [
+        ("text-align-last:right", "a: 60 26 40 10"),
+        ("text-align-last:center", "a: 30 26 40 10"),
+        ("text-align-last:end;direction:rtl", "a: 0 26 40 10"),
+        ("text-align:right;text-align-last:auto", "a: 60 26 40 10"),
+        ("text-align:justify;text-align-last:auto", "a: 0 26 40 10"),
+        ("text-align:justify;text-align-last:right", "a: 60 26 40 10"),
+        ("text-align:right;text-align-last:left", "a: 0 26 40 10"),
+    ] {
+        check(
+            &format!("<p style='{style}'><i></i> <i></i> {i}"),
+            &[expected],
+        );
+    }
+    // Lines before a break are last ones, too, and others are not.
+    check(
+        "<p style='text-align-last:right'><i id=a></i><br><i id=b></i> <i></i> <i id=c></i>",
+        &["a: 60 6 40 10", "b: 0 26 40 10", "c: 60 46 40 10"],
+    );
+    // Both edges, by the space between them.
+    check(
+        "<p style='text-align-last:justify'><i id=a></i> <i id=b></i>",
+        &["a: 0 6 40 10", "b: 60 6 40 10"],
+    );
+}
+
+#[test]
+fn text_align_last_can_match_the_parent() {
+    // The end of the parent is on the left, whatever the direction of the block.
+    check(
+        "<div style='direction:rtl;text-align-last:end'>\
+         <p style='direction:ltr;text-align-last:match-parent'><i id=a></i></div>",
+        &["a: 700 6 40 10"],
+    );
+}
+
+#[test]
+fn an_inline_box_begins_on_the_side_of_its_own_direction() {
+    // Its end is on the left, which is where its last line has the padding.
+    let page = |style: &str| {
+        format!("<p><span style='padding-left:10px;{style}'><i id=a></i><br><i id=b></i></span>")
+    };
+    check(&page(""), &["a: 10 6 40 10", "b: 0 26 40 10"]);
+    for style in ["direction:rtl", "direction:rtl;unicode-bidi:isolate"] {
+        check(&page(style), &["a: 0 6 40 10", "b: 10 26 40 10"]);
+    }
+}
+
+#[test]
+fn spaces_before_the_end_of_a_box_with_unicode_bidi_go() {
+    let right = |inside: &str| {
+        let page = format!("{STYLE}<p style='text-align:right'>{inside}");
+        Laid::new(&page).show("a")
+    };
+    let expected = "a: 60 6 40 10";
+    assert_eq!(right("<i id=a></i> "), expected);
+    let isolate = "<span style='unicode-bidi:isolate'><i id=a></i> </span>";
+    assert_eq!(right(isolate), expected);
+}

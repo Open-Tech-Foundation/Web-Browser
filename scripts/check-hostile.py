@@ -20,9 +20,7 @@ MOST_MEMORY = 2048
 AT_ONCE = 3
 
 # Pages that hang, and what they wait for. One that ends comes off the list.
-WAITING = {
-    "spans-in-one-line": "Fonts: the time for a line grows with the square of its inline boxes",
-}
+WAITING = {}
 
 # How some must end, to notice if a limit is no longer reached.
 ENDS = {

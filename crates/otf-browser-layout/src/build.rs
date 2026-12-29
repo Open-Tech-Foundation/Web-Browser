@@ -967,7 +967,9 @@ impl Builder<'_, '_> {
     /// CSS 2 §9.4.2: whether there is anything in it that makes a line.
     fn has_lines(&self, lines: &Lines) -> bool {
         lines.items.iter().any(|item| match item {
-            Item::Text { .. } | Item::Atom { .. } | Item::Break { .. } => true,
+            Item::Text { .. } | Item::Controls { .. } | Item::Atom { .. } | Item::Break { .. } => {
+                true
+            }
             Item::Open { id, is_first } => *is_first && self.has_edge(*id, true),
             Item::Close { id, is_last } => *is_last && self.has_edge(*id, false),
             Item::Apart(_) => false,

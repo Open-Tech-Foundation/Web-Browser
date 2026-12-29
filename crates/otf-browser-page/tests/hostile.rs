@@ -123,6 +123,23 @@ fn long_paragraphs_are_too_much_work() {
     assert!(lay_out(&page(100_000), LAYOUT_WORK).is_ok());
 }
 
+/// The limit of Fonts ends the page with our own error, whichever call reaches it.
+#[test]
+fn a_call_to_fonts_that_is_too_much_work_ends_the_page() {
+    let limit = |html: &str| lay_out(html, u64::MAX).err();
+    for html in [
+        format!("<p>{}", "word ".repeat(100_000)),
+        format!("<p style='float:left'>{}", "word ".repeat(100_000)),
+        format!("<pre>{}", "a\n".repeat(100_000)),
+        format!("<p>{}", "<b style='padding:1px'>a</b>".repeat(100_000)),
+    ] {
+        assert_eq!(limit(&html), Some(LimitReached::Work), "{}", &html[..30]);
+    }
+    // The limit is for each paragraph, and not for the page.
+    let short = format!("<p>{}</p>", "word ".repeat(2000)).repeat(20);
+    assert_eq!(limit(&short), None);
+}
+
 /// The limit that the styles of a page reach.
 fn style_limit(html: &str, css: &str, work: u64) -> Option<otf_browser_style::LimitReached> {
     let document = parse_document(html).expect("a page");

@@ -13,7 +13,7 @@ use std::task::{Context, Poll, Waker};
 use crate::boxes::{BoxTree, Content, LayoutBox};
 use crate::floats::{FloatBox, Floats};
 use crate::positioned::{Justify, Waiting};
-use crate::text::TextMeasure;
+use crate::text::{TextError, TextMeasure};
 use crate::{
     BoxId, Change, Fragment, Length, LimitReached, Sides, Size, Source, block, flex, grid,
     replaced, sizes, table,
@@ -406,6 +406,14 @@ impl<'a> Engine<'a> {
         if left.is_none() {
             self.stop(LimitReached::Work);
         }
+    }
+
+    /// What the text engine has answered. Too much work for it is too much for the page.
+    pub fn text_answer<T>(&self, answer: Result<T, TextError>) -> Option<T> {
+        if answer.as_ref().err() == Some(&TextError::TooMuchWork) {
+            self.stop(LimitReached::Work);
+        }
+        answer.ok()
     }
 
     fn stop(&self, limit: LimitReached) {

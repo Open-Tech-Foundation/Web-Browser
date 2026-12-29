@@ -469,7 +469,8 @@ nothing. It exists from the first kind of layout on.
 Each update has a budget of work, counted in questions, lines, letters and tracks of
 grids, and never in time, which would differ between machines (R9). Memory is counted
 in the same way, from the sizes of the boxes, the kept answers and the prepared text, and
-not measured. If answers from before fill it, they are given up, and the layout starts
+not measured. A call to Fonts has a limit of its own, as it cannot be stopped from outside
+([D43](DECISIONS.md#d43-one-call-to-fonts-may-take-131072-steps)). If answers from before fill it, they are given up, and the layout starts
 again without them, so that a page never fails because of what was there earlier.
 
 The styles count their work and memory likewise. Elements that look the same share the

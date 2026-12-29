@@ -20,7 +20,7 @@ mod dom_sink;
 mod fonts;
 
 pub use dom_sink::DomSink;
-pub use fonts::Fonts;
+pub use fonts::{Fonts, TEXT_WORK};
 
 use std::collections::HashMap;
 

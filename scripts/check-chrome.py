@@ -151,6 +151,7 @@ INLINE = {
 }
 IN_BLOCK = {
     "text-align": ["left", "right", "center", "justify", "end"],
+    "text-align-last": ["left", "right", "center", "justify", "end", "start"],
     "text-indent": ["20px", "-10px", "10%"],
     "line-height": ["10px", "30px", "1.5", "normal"],
     "font-size": TEXT_SIZES,
