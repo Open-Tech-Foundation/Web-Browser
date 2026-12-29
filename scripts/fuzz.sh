@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run every fuzz target briefly, all at the same time: a regression gate, not a
-# discovery campaign. Any crash fails it. Needs cargo-fuzz and a nightly
-# toolchain.
+# discovery campaign. Any crash fails it, and so does a target if under
+# 20% of its inputs got as far as what it tests; each says at its top what counts. Needs
+# cargo-fuzz and a nightly toolchain.
 #
 #   scripts/fuzz.sh [seconds] [target...]   (default: 30, all of them)
 #
@@ -22,9 +23,11 @@ cargo +nightly fuzz build --target "$host"
 pids=()
 for name in "$@"; do
     mkdir -p "corpus/$name"
+    seeds=()
+    [ ! -d "seeds/$name" ] || seeds=("seeds/$name")
     words=()
     [ ! -f "dicts/$name.dict" ] || words=("-dict=dicts/$name.dict")
-    cargo +nightly fuzz run --target "$host" "$name" "corpus/$name" -- "${words[@]}" \
+    cargo +nightly fuzz run --target "$host" "$name" "corpus/$name" "${seeds[@]}" -- "${words[@]}" \
         -max_total_time="$seconds" -rss_limit_mb=1024 -timeout=10 -max_len=8192 \
         >"corpus/$name.log" 2>&1 &
     pids+=($!)
@@ -33,7 +36,14 @@ done
 status=0
 for name in "$@"; do
     if wait "${pids[0]}"; then
-        echo "✓ $name: $(grep -E '^Done|^#.*DONE' "corpus/$name.log" | tail -1)"
+        reach="$(sed -n 's/^reach: //p' "corpus/$name.log" | tail -1)"
+        percent="${reach##*, }"
+        mark="✓"
+        if [ -z "$reach" ] || [ "${percent%\%}" -lt 20 ]; then
+            mark="✗ under 20% reached what it tests:"
+            status=1
+        fi
+        echo "$mark $name: $(grep -E '^Done' "corpus/$name.log" | tail -1); reach ${reach:-unknown}"
     else
         echo "✗ $name" >&2
         tail -40 "corpus/$name.log" >&2

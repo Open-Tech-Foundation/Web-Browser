@@ -1,13 +1,16 @@
 //! Any text as HTML, whole and in pieces: both must give the same tokens and
 //! errors. The first byte is the mode, the second the size of a piece.
+//!
+//! An input counts as one that reaches this if it has more than text.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use otf_browser_fuzz::record;
 use otf_browser_html::{Mode, ParseError, Token, Tokenizer};
 
 fuzz_target!(|bytes: &[u8]| {
     let [mode, size, html @ ..] = bytes else {
-        return;
+        return record(false);
     };
     let mode = match mode % 6 {
         0 => Mode::Data,
@@ -26,6 +29,8 @@ fuzz_target!(|bytes: &[u8]| {
         .collect();
     assert_eq!(whole, read(mode, pieces.iter().map(String::as_str)));
     assert_eq!(whole.0.last(), Some(&Token::EndOfFile));
+    let is_text = |token: &Token| matches!(token, Token::Text(_) | Token::EndOfFile);
+    record(!whole.0.iter().all(is_text));
 });
 
 fn read<'a>(mode: Mode, pieces: impl Iterator<Item = &'a str>) -> (Vec<Token>, Vec<ParseError>) {

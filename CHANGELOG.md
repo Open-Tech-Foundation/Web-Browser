@@ -54,6 +54,7 @@
 - An item of a flexbox that cannot shrink, and whose `flex-basis` is a percentage or its
   content, can be as narrow as its longest word where the smallest width is asked for.
 - White space between other text after a `<col>` in a `<template>` is kept.
+- `tsr fuzz` fails for a target if too few of its inputs reach what it tests.
 - Text is set by OTF Fonts 0.11, from crates.io.
 - A grid that repeats columns with `auto-fill` or `auto-fit` counts a percentage in its
   `max-width` or padding when it is as wide as its content.

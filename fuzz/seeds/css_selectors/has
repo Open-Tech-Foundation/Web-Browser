@@ -1,0 +1,1 @@
+form:has(> fieldset legend input)

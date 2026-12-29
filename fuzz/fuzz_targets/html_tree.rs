@@ -1,10 +1,13 @@
 //! Any text as a page or a fragment, whole and in pieces: both must give the same
 //! tree, whole in itself. The first byte is the kind, the second the size of a
 //! piece.
+//!
+//! An input counts as one that reaches this if it makes an element that not every page has.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use otf_browser_dom::{Document, NodeData, NodeId};
+use otf_browser_fuzz::record;
 use otf_browser_html::{Context, LimitReached, Namespace, Options, Parser, Progress};
 use otf_browser_page::DomSink;
 
@@ -25,7 +28,7 @@ const CONTEXTS: &[(Namespace, &str)] = &[
 
 fuzz_target!(|bytes: &[u8]| {
     let [kind, size, html @ ..] = bytes else {
-        return;
+        return record(false);
     };
     let html = String::from_utf8_lossy(html);
     let whole = parse(*kind, [&*html].into_iter());
@@ -40,6 +43,11 @@ fuzz_target!(|bytes: &[u8]| {
         assert_eq!(nodes(&whole.0), nodes(&cut.0));
     }
     check(&whole.0);
+    let is_own = |(_, _, data): &(NodeId, usize, &NodeData)| match data {
+        NodeData::Element(e) => !["html", "head", "body"].iter().any(|name| e.is_html(name)),
+        _ => false,
+    };
+    record(nodes(&whole.0).iter().any(is_own));
 });
 
 type Outcome = (Document, Result<Progress, LimitReached>);

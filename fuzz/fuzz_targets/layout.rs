@@ -1,6 +1,8 @@
 //! A page, a style sheet, and another one that takes its place, with U+0001 between
 //! them. Nothing may panic or take long, and going from the first style sheet to the
 //! second must give the same as starting with the second.
+//!
+//! An input counts as one that reaches this if both are laid out, and differ.
 #![no_main]
 
 use std::collections::HashMap;
@@ -9,6 +11,7 @@ use std::sync::LazyLock;
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::{Document, NodeId};
+use otf_browser_fuzz::record;
 use otf_browser_layout::{Change, Fragment, Layout, Length, Natural, Size, Source, Special};
 use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
 use otf_browser_style::{Impact, Origin, PageState, Rules, Style, StyleSheet};
@@ -72,10 +75,10 @@ fuzz_target!(|bytes: &[u8]| {
     let (first, second) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let html = format!("{PAGE}{}", parts.next().unwrap_or(""));
     let Ok(document) = parse_document(&html) else {
-        return;
+        return record(false);
     };
     let (Some(old), Some(new)) = (styles(&document, first), styles(&document, second)) else {
-        return;
+        return record(false);
     };
     let special = |node| {
         let is_image = document.element(node)?.is_html("img");
@@ -99,7 +102,8 @@ fuzz_target!(|bytes: &[u8]| {
         special: &special,
     };
     let mut layout = Layout::new(&source).unwrap();
-    let _ = layout.run(window, &*FONTS, 100_000);
+    let before = layout.run(window, &*FONTS, 100_000);
+    let before = before.map(|top| describe(&layout, &top));
 
     let source = Source {
         document: &document,
@@ -120,6 +124,10 @@ fuzz_target!(|bytes: &[u8]| {
     // The one that has kept answers needs no more work.
     if let Ok(expected) = fresh.run(window, &*FONTS, 100_000) {
         let updated = layout.run(window, &*FONTS, 100_000).unwrap();
-        assert_eq!(describe(&layout, &updated), describe(&fresh, &expected));
+        let updated = describe(&layout, &updated);
+        assert_eq!(updated, describe(&fresh, &expected));
+        record(before.is_ok_and(|before| before != updated));
+    } else {
+        record(false);
     }
 });

@@ -1,9 +1,12 @@
 //! Any text as media queries: nothing may panic or take long, and `not` must turn
 //! each answer around.
+//!
+//! An input counts as one that reaches this if it has a query that is valid.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, MediaAnswer, Source, Units};
+use otf_browser_fuzz::record;
 
 fuzz_target!(|bytes: &[u8]| {
     let css = String::from_utf8_lossy(bytes);
@@ -25,6 +28,7 @@ fuzz_target!(|bytes: &[u8]| {
     let answers: Vec<MediaAnswer> = device.answers(&source.values()).collect();
     let any = answers.is_empty() || answers.contains(&MediaAnswer::Yes);
     assert_eq!(device.matches(&source.values()), any);
+    record(answers.iter().any(|answer| *answer != MediaAnswer::Invalid));
 
     // Not of `css` alone: `update` is a kind of device, and `(update)` a feature.
     let answers = |query: String| -> Vec<MediaAnswer> {

@@ -1,5 +1,7 @@
 //! Any text as selectors, asked of every element of a small page: nothing may panic
 //! or take long, also inside other rules. What comes after `{` is the inner rule.
+//!
+//! An input counts as one that reaches this if its first selectors are valid.
 #![no_main]
 
 use std::sync::LazyLock;
@@ -7,6 +9,7 @@ use std::sync::LazyLock;
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Context, SelectorList, Source};
 use otf_browser_dom::Document;
+use otf_browser_fuzz::record;
 use otf_browser_page::parse_document;
 use otf_browser_style::{Page, PageState};
 
@@ -36,6 +39,7 @@ fuzz_target!(|bytes: &[u8]| {
         parent = Some(list.to_parent());
         lists.push(list);
     }
+    record(!lists.is_empty());
     let state = PageState::default();
     let page = Page::new(&DOCUMENT, &state);
     let mut context = Context::new(100_000);

@@ -1,10 +1,15 @@
 //! Any text as a style sheet, and what is after U+0001 as a `style` attribute, for a
 //! small page: nothing may panic or take long, no `var()` may be left, and the same
 //! values must come out twice.
+//!
+//! An input counts as one that reaches this if it changes a value of an element.
 #![no_main]
+
+use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
 use otf_browser_css::{Contrast, Device, FontSizes, Units};
+use otf_browser_fuzz::record;
 use otf_browser_page::parse_document;
 use otf_browser_style::{Cascade, Origin, Page, PageState, Property, Rules, Style, StyleSheet};
 
@@ -35,8 +40,8 @@ fuzz_target!(|bytes: &[u8]| {
         Origin::UserAgent,
     );
     let sheets = [user_agent, StyleSheet::new(css, Origin::Author)];
-    let run = || {
-        let rules = Rules::new(&sheets, &device);
+    let run = |sheets: &[StyleSheet]| {
+        let rules = Rules::new(sheets, &device);
         let mut cascade = Cascade::new(&rules, 1_000_000);
         let mut parent: Option<Style> = None;
         let mut out = String::new();
@@ -59,5 +64,12 @@ fuzz_target!(|bytes: &[u8]| {
         }
         out
     };
-    assert_eq!(run(), run());
+    let out = run(&sheets);
+    assert_eq!(out, run(&sheets));
+    // Without the input: only the first style sheet, and no attribute.
+    static PLAIN: OnceLock<String> = OnceLock::new();
+    if css.is_empty() && attribute.is_empty() {
+        PLAIN.get_or_init(|| out.clone());
+    }
+    record(PLAIN.get().is_some_and(|plain| *plain != out));
 });
