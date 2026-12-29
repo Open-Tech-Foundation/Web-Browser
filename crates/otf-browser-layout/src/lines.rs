@@ -15,7 +15,8 @@ use crate::floats::{Side, cleared};
 use crate::positioned::{self, Waiting};
 use crate::sizes::{Edges, margins, widths_outside};
 use crate::text::{
-    InlineBox, Line, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared, Run, TextError,
+    InlineBox, Line, LineBox, MAX_TEXT, Metrics, Paragraph, Piece, PieceKind, Prepared, Run,
+    TextError,
 };
 use crate::{BoxId, Fragment, Length, Placed, Point, Sides, Size};
 
@@ -130,13 +131,34 @@ impl InlinePart<'_> {
     }
 
     /// What it is in a line, and how far that reaches above its baseline.
-    fn fragment(&self, width: Length) -> (Length, Fragment) {
+    fn fragment(&self, in_line: &LineBox) -> (Length, Fragment) {
+        let width = in_line.right - in_line.left;
         let above = self.metrics.ascent + self.padding.top + self.border.top;
         let below = self.metrics.descent + self.padding.bottom + self.border.bottom;
         let height = above + below;
         let mut fragment = Fragment::new(self.id, Size { width, height });
-        fragment.border = self.border;
-        fragment.padding = self.padding;
+        let (left, right) = match self.style.direction.direction {
+            TextDirection::Ltr => (self.start, self.end),
+            TextDirection::Rtl => (self.end, self.start),
+        };
+        let at_end = |ends: bool, edge: [Length; 3]| {
+            let [_, border, padding] = if ends { edge } else { <_>::default() };
+            (border, padding)
+        };
+        let (left, right) = (
+            at_end(in_line.ends_left, left),
+            at_end(in_line.ends_right, right),
+        );
+        fragment.border = Sides {
+            left: left.0,
+            right: right.0,
+            ..self.border
+        };
+        fragment.padding = Sides {
+            left: left.1,
+            right: right.1,
+            ..self.padding
+        };
         (above, fragment)
     }
 }
@@ -444,8 +466,8 @@ impl<'a> Text<'a> {
             }
         }
         // The edges of inline boxes between the two.
-        for (place, ..) in &line.boxes {
-            let Some(part) = self.boxes.get(*place) else {
+        for LineBox { index, .. } in &line.boxes {
+            let Some(part) = self.boxes.get(*index) else {
                 continue;
             };
             let mut edges = Length::ZERO;
@@ -476,8 +498,8 @@ impl<'a> Text<'a> {
                 width += object.width;
             }
         }
-        for (place, ..) in &line.boxes {
-            let Some(part) = self.boxes.get(*place) else {
+        for LineBox { index, .. } in &line.boxes {
+            let Some(part) = self.boxes.get(*index) else {
                 continue;
             };
             if part.range_start >= at && part.opened < order {
@@ -735,7 +757,7 @@ impl Text<'_> {
             cx.charge(1);
             part.closed > order
                 && part.range_end > byte
-                && !line.boxes.iter().any(|(in_line, ..)| *in_line == place)
+                && !line.boxes.iter().any(|in_line| in_line.index == place)
         })
     }
 
@@ -743,7 +765,7 @@ impl Text<'_> {
     /// own, and for what is at its top and bottom.
     fn with_edges(&self, mut line: Line) -> (Line, Vec<Aligned>) {
         let inline = || {
-            let places = line.boxes.iter().map(|(place, ..)| *place);
+            let places = line.boxes.iter().map(|in_line| in_line.index);
             places.filter_map(|place| Some((place, self.boxes.get(place)?)))
         };
         let mut aligned: Vec<Aligned> = inline()
@@ -932,11 +954,12 @@ impl Text<'_> {
             at
         };
 
-        for &(place, left, right) in &line.boxes {
-            let Some(part) = self.boxes.get(place) else {
+        for in_line in &line.boxes {
+            let Some(part) = self.boxes.get(in_line.index) else {
                 continue;
             };
-            let (above, mut fragment) = part.fragment(right - left);
+            let (left, right) = (in_line.left, in_line.right);
+            let (above, mut fragment) = part.fragment(in_line);
             fragment.hangs = hangs_of(left, right);
             let y = top + baseline_of(aligned, part.apart, line.baseline) - part.raise - above;
             put(left, y, Sides::default(), Arc::new(fragment));

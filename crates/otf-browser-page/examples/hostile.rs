@@ -13,8 +13,9 @@ use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::NodeData;
 use otf_browser_layout::{Layout, Length, Size, Source};
 use otf_browser_page::{
-    Fonts, LAYOUT_WORK, STYLE_WORK, parse_document, scrolls_window, special, style_all,
+    Fonts, LAYOUT_WORK, STYLE_WORK, canvas, parse_document, scrolls_window, special, style_all,
 };
+use otf_browser_paint::{View, paint};
 use otf_browser_style::{Origin, PageState, Rules, StyleSheet};
 
 /// The most memory that this process had, in MiB.
@@ -98,6 +99,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         height: Length::from_px(600.0),
     };
     let fragment = stage!("layout", layout.run(window, &fonts, LAYOUT_WORK));
+    // The whole window, and then the end of the page, which is found last.
+    let canvas = canvas(&document, |node| styles.get(&node));
+    let drawn = otf_browser_paint::Source {
+        boxes: layout.boxes(),
+        page: &fragment,
+        canvas: canvas.and_then(|node| layout.boxes().of(node)),
+        fonts: &|style, number| fonts.face(style, number),
+    };
+    for y in [Length::ZERO, fragment.reach.bottom] {
+        let view = View {
+            x: Length::ZERO,
+            y,
+            width: 800,
+            height: 600,
+            scale: 1.0,
+        };
+        drop(stage!("paint", paint(&drawn, &view)));
+    }
     drop(fragment);
     drop(layout);
     tell("free", "ok");

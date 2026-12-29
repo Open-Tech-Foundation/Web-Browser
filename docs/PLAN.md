@@ -181,10 +181,15 @@ ends in an error, not a crash or a hang.
 
 ## M7: Paint, images and fonts
 
-- [ ] Colours, borders and text of a page as a 2D-Engine scene
+- [x] Colours, borders and text of a page as a 2D-Engine scene, in the order of CSS with
+  `z-index`, and cut by `overflow`
+- [ ] Which border wins where the cells of a table share them; so far each cell draws its
+  own half
+- [ ] Comparison of random pages with Chrome by their pixels, for boxes without text
 - [ ] The threads of [ARCHITECTURE §9](ARCHITECTURE.md#9-frames), tested with a page whose
   layout never ends
-- [ ] Backgrounds, borders, gradients, shadows, transforms, opacity, stacking
+- [ ] Background images, gradients, rounded borders, shadows, transforms, opacity, text
+  decoration, list markers
 - [ ] Images: PNG, JPEG, WebP, AVIF, GIF, basic SVG, responsive sources
 - [ ] Web fonts; choose the bundled fonts (Q3)
 - [ ] Boxes that scroll inside others, and `sticky` boxes that follow

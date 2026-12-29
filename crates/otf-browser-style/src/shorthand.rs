@@ -318,6 +318,25 @@ fn list_style<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
     ])
 }
 
+/// A colour and `none`, in any order. There are no images yet, nor anything about them.
+fn background<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let mut color = None;
+    let mut has_none = false;
+    for item in items(values, 2)? {
+        let is_none = item
+            .as_word()
+            .is_some_and(|word| word.eq_ignore_ascii_case("none"));
+        if is_none && !has_none {
+            has_none = true;
+        } else if !is_none && color.is_none() {
+            color = Some(item);
+        } else {
+            return None;
+        }
+    }
+    Some(vec![color.map_or(INITIAL, Piece::Written)])
+}
+
 /// The parts between slashes.
 fn split_slashes<'a>(values: &Values<'a>) -> Vec<Values<'a>> {
     let mut parts = Vec::new();
@@ -619,6 +638,11 @@ const LISTS: [&[Entry]; 8] = [
     &logical!("border-block-color" BorderTopColor BorderBottomColor
         "border-inline-color" BorderLeftColor BorderRightColor),
     &[
+        Entry {
+            name: "background",
+            way: Way::Own(background),
+            slots: &[&[same(P::BackgroundColor)]],
+        },
         any(
             "border",
             &[

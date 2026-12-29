@@ -31,8 +31,12 @@
   text with inline boxes, boxes with a `position`, flexboxes, grids, and tables. It tells how far each
   box can be scrolled. OTF Fonts shapes the text and breaks the lines, also
   where wrapping and spacing differ inside a line, so far with the one font that
-  comes with the browser. After a change only what it affects is laid out again. Nothing
-  is drawn yet.
+  comes with the browser. After a change only what it affects is laid out again.
+- Drawing: background colours, borders and text as a 2D-Engine scene, in the order of CSS.
+  Only what is seen is drawn, and there is a limit on how much that can be. The browser
+  does not show it yet.
+- `background`, so far only for a colour or `none`.
+- An inline box that goes on in another line has no border where it is broken.
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
   area, with a list of the known failures and why they fail.
 - Limits on the work and memory of styles and layout, counted so that a page ends in the

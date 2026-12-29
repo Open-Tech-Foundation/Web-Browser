@@ -2,11 +2,14 @@
 
 use std::sync::Arc;
 
+use otf_2d_engine_scene::{FontIdentity, FontRef};
 use otf_browser_css::FontSizes;
 use otf_browser_layout::Length;
 use otf_browser_layout::text::{
-    Glyph, Line, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextError, TextMeasure,
+    Glyph, Line, LineBox, MAX_TEXT, Metrics, Paragraph, PieceKind, Prepared, Run, TextError,
+    TextMeasure,
 };
+use otf_browser_paint::Face;
 use otf_browser_style::values::{
     self, Family, FontKerning, TabSize, TextAlign, TextAlignLast, TextDirection, TextWrapMode,
     UnicodeBidi, WhiteSpaceCollapse,
@@ -96,6 +99,40 @@ impl Fonts {
             self.named.push((name.into(), Stack::new(stack.collect())));
         }
         is_font
+    }
+
+    /// All fonts, in the order of their handles in a scene.
+    #[must_use]
+    pub fn files(&self) -> Vec<Font> {
+        let added = self
+            .named
+            .iter()
+            .filter_map(|(_, stack)| stack.shapers.first());
+        let all = self.all.shapers.iter().chain(added);
+        all.map(|shaper| shaper.font().clone()).collect()
+    }
+
+    /// The font of a style that has a number in the text of the layout.
+    #[must_use]
+    pub fn face(&self, style: &Computed, number: u32) -> Option<Face> {
+        let stack = self.stack(&style.font);
+        let number = usize::try_from(number).ok()?;
+        let font = stack.shapers.get(number)?.font();
+        // An added one comes before those that all have.
+        let added = self
+            .named
+            .iter()
+            .position(|(_, named)| std::ptr::eq(named, stack));
+        let handle = match (added, number.checked_sub(1)) {
+            (None, _) => number,
+            (Some(_), Some(shared)) => shared,
+            (Some(added), None) => self.all.shapers.len().checked_add(added)?,
+        };
+        Some(Face {
+            font: FontRef::new(u32::try_from(handle).ok()?),
+            identity: FontIdentity::new(font.fingerprint(), font.index()),
+            size: size(style),
+        })
     }
 
     /// The fonts for a style, in the order in which they are tried for each letter.
@@ -400,7 +437,13 @@ impl Prepared for Shaped<'_> {
                 .iter()
                 .map(|fragment| {
                     let border = fragment.border_box();
-                    (fragment.index, length(border.start), length(border.end))
+                    LineBox {
+                        index: fragment.index,
+                        left: length(border.start),
+                        right: length(border.end),
+                        ends_left: fragment.left.is_some(),
+                        ends_right: fragment.right.is_some(),
+                    }
                 })
                 .collect(),
         }))

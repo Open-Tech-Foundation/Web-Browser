@@ -34,7 +34,16 @@ allow = [
     "otf-browser-layout",
     "otf-browser-os",
     "otf-browser-page",
+    "otf-browser-paint",
     "otf-browser-style",
+    # OTF 2D-Engine (D6).
+    "otf-2d-engine-cache",
+    "otf-2d-engine-color",
+    "otf-2d-engine-cpu",
+    "otf-2d-engine-draw",
+    "otf-2d-engine-geom",
+    "otf-2d-engine-raster",
+    "otf-2d-engine-scene",
     # OTF Fonts (D6).
     "otf-fonts-bundled",
     "otf-fonts-core",

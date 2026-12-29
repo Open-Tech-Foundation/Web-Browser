@@ -240,6 +240,59 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "otf-2d-engine-cache"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a9e22a02a5845acc29ebe8f78a59362813f70835befa6a26c6544a7bf29d69e"
+
+[[package]]
+name = "otf-2d-engine-color"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d400e84edc48cf875a75e6d15767b6366ad707fdc431ae2cf456aaeef9a3b51"
+
+[[package]]
+name = "otf-2d-engine-cpu"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1e374f4907acf7815fa44f6ad279fce90befa6c364015044ed1fca60ace6df6"
+dependencies = [
+ "otf-2d-engine-cache",
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+ "otf-2d-engine-raster",
+ "otf-2d-engine-scene",
+]
+
+[[package]]
+name = "otf-2d-engine-geom"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16cbc17995c9c55a56e3ca663bf05136604bd166388af1a9f3d07df98ecf17c4"
+
+[[package]]
+name = "otf-2d-engine-raster"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5ecc4959d5a2150b6d9bcd58d2ccd24cbc9e5dc2ff7e0f5d532ddb1df19184"
+dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+ "otf-2d-engine-scene",
+ "otf-fonts-core",
+]
+
+[[package]]
+name = "otf-2d-engine-scene"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2631340a26d53597e017446c62956591b41a0550a50d5215c5e0b8f9be83302"
+dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+]
+
+[[package]]
 name = "otf-browser"
 version = "0.0.0"
 
@@ -278,15 +331,30 @@ dependencies = [
 name = "otf-browser-page"
 version = "0.0.0"
 dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-cpu",
+ "otf-2d-engine-scene",
  "otf-browser-css",
  "otf-browser-dom",
  "otf-browser-html",
  "otf-browser-layout",
+ "otf-browser-paint",
  "otf-browser-style",
  "otf-fonts-bundled",
  "otf-fonts-core",
  "otf-fonts-layout",
  "otf-fonts-shape",
+]
+
+[[package]]
+name = "otf-browser-paint"
+version = "0.0.0"
+dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+ "otf-2d-engine-scene",
+ "otf-browser-layout",
+ "otf-browser-style",
 ]
 
 [[package]]

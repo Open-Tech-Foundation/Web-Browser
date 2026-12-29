@@ -257,6 +257,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "otf-2d-engine-color"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d400e84edc48cf875a75e6d15767b6366ad707fdc431ae2cf456aaeef9a3b51"
+
+[[package]]
+name = "otf-2d-engine-geom"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16cbc17995c9c55a56e3ca663bf05136604bd166388af1a9f3d07df98ecf17c4"
+
+[[package]]
+name = "otf-2d-engine-scene"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2631340a26d53597e017446c62956591b41a0550a50d5215c5e0b8f9be83302"
+dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+]
+
+[[package]]
 name = "otf-browser-css"
 version = "0.0.0"
 
@@ -274,6 +296,7 @@ dependencies = [
  "otf-browser-html",
  "otf-browser-layout",
  "otf-browser-page",
+ "otf-browser-paint",
  "otf-browser-style",
 ]
 
@@ -293,15 +316,28 @@ dependencies = [
 name = "otf-browser-page"
 version = "0.0.0"
 dependencies = [
+ "otf-2d-engine-scene",
  "otf-browser-css",
  "otf-browser-dom",
  "otf-browser-html",
  "otf-browser-layout",
+ "otf-browser-paint",
  "otf-browser-style",
  "otf-fonts-bundled",
  "otf-fonts-core",
  "otf-fonts-layout",
  "otf-fonts-shape",
+]
+
+[[package]]
+name = "otf-browser-paint"
+version = "0.0.0"
+dependencies = [
+ "otf-2d-engine-color",
+ "otf-2d-engine-geom",
+ "otf-2d-engine-scene",
+ "otf-browser-layout",
+ "otf-browser-style",
 ]
 
 [[package]]

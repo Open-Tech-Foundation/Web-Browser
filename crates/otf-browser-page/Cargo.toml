@@ -14,11 +14,17 @@ otf-browser-css.workspace = true
 otf-browser-dom.workspace = true
 otf-browser-html.workspace = true
 otf-browser-layout.workspace = true
+otf-browser-paint.workspace = true
 otf-browser-style.workspace = true
+otf-2d-engine-scene.workspace = true
 otf-fonts-bundled.workspace = true
 otf-fonts-core.workspace = true
 otf-fonts-layout.workspace = true
 otf-fonts-shape.workspace = true
+
+[dev-dependencies]
+otf-2d-engine-color.workspace = true
+otf-2d-engine-cpu.workspace = true
 
 [lints]
 workspace = true

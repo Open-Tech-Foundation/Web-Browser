@@ -36,6 +36,7 @@ DIFFERENT = [(*(re.compile(pattern) for pattern in patterns), why) for *patterns
     (".*", "display", r"ruby|run-in", "are about ruby and run-in boxes, which are not planned"),
     (".*", "list-style.*", r"symbols\(", "need `symbols()`, which comes with counters"),
     (".*", "list-style", r"url\(|gradient", "need images, which come next"),
+    (".*", "background", r"url\(|border-(box|area)", "need images, which come next"),
     (".*", ".*", r"stretch\(", "are only drafts"),
     (".*", "word-break", "keep-hangul|auto-phrase|manual", "are only drafts"),
     (".*", "text-align", "justify-all", "are only drafts"),

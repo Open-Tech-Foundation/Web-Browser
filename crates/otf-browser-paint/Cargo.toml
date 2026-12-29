@@ -1,0 +1,20 @@
+[package]
+name = "otf-browser-paint"
+description = "Draws the laid-out page of OTF Web Browser as a 2D-Engine scene."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+otf-browser-layout.workspace = true
+otf-browser-style.workspace = true
+otf-2d-engine-color.workspace = true
+otf-2d-engine-geom.workspace = true
+otf-2d-engine-scene.workspace = true
+
+[lints]
+workspace = true

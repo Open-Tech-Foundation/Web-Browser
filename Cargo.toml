@@ -33,7 +33,13 @@ otf-browser-css = { path = "crates/otf-browser-css" }
 otf-browser-dom = { path = "crates/otf-browser-dom" }
 otf-browser-html = { path = "crates/otf-browser-html" }
 otf-browser-layout = { path = "crates/otf-browser-layout" }
+otf-browser-paint = { path = "crates/otf-browser-paint" }
 otf-browser-style = { path = "crates/otf-browser-style" }
+# Drawing (D6).
+otf-2d-engine-color = "0.7.0"
+otf-2d-engine-cpu = "0.7.0"
+otf-2d-engine-geom = "0.7.0"
+otf-2d-engine-scene = "0.7.0"
 # Fonts (D6), and the outside crates that it needs (D37).
 otf-fonts-bundled = "0.11.0"
 otf-fonts-core = "0.11.0"

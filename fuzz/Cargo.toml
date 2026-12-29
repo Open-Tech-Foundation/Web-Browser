@@ -19,6 +19,7 @@ otf-browser-dom = { path = "../crates/otf-browser-dom" }
 otf-browser-html = { path = "../crates/otf-browser-html" }
 otf-browser-layout = { path = "../crates/otf-browser-layout" }
 otf-browser-page = { path = "../crates/otf-browser-page" }
+otf-browser-paint = { path = "../crates/otf-browser-paint" }
 otf-browser-style = { path = "../crates/otf-browser-style" }
 
 [[bin]]

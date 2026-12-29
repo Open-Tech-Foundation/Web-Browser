@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_html::{LimitReached, Options, Parser};
 use otf_browser_layout::Special;
-use otf_browser_style::values::{Display, Overflow};
+use otf_browser_style::values::{Color, Display, Overflow};
 use otf_browser_style::{Cascade, FontStyle, Page, PageState, Rules, Style};
 
 /// How many nodes a document may have, those not in the tree included.
@@ -94,14 +94,32 @@ pub fn scrolls_window<'s>(
                 && (boxes.overflow_x, boxes.overflow_y) != (Overflow::Visible, Overflow::Visible)
         })
     };
+    let (root, body) = root_and_body(document)?;
+    [Some(root), body].into_iter().flatten().find(says)
+}
+
+/// The element whose background is that of the whole page: the root element, or the body if
+/// that has none.
+#[must_use]
+pub fn canvas<'s>(
+    document: &Document,
+    style: impl Fn(NodeId) -> Option<&'s Style>,
+) -> Option<NodeId> {
+    let (root, body) = root_and_body(document)?;
+    let has_one = |node: &NodeId| {
+        style(*node)
+            .is_some_and(|style| style.computed.paint.background_color != Color::TRANSPARENT)
+    };
+    if has_one(&root) { Some(root) } else { body }
+}
+
+/// The root element, and the body of an HTML page.
+fn root_and_body(document: &Document) -> Option<(NodeId, Option<NodeId>)> {
     let is = |node: &NodeId, name| document.element(*node).is_some_and(|e| e.is_html(name));
     let mut top = document.children(document.root());
     let root = top.find(|node| document.element(*node).is_some())?;
-    if says(&root) {
-        return Some(root);
-    }
     let mut inside = document.children(root).filter(|_| is(&root, "html"));
-    inside.find(|node| is(node, "body")).filter(says)
+    Some((root, inside.find(|node| is(node, "body"))))
 }
 
 /// What an element is for the layout, if it is not laid out as its style alone says.

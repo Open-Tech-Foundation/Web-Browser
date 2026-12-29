@@ -1,6 +1,6 @@
 //! A page, a style sheet, and another one that takes its place, with U+0001 between
 //! them. Nothing may panic or take long, and going from the first style sheet to the
-//! second must give the same as starting with the second.
+//! second must give the same as starting with the second. That is also drawn.
 //!
 //! An input counts as one that reaches this if both are laid out, and differ.
 #![no_main]
@@ -13,7 +13,8 @@ use otf_browser_css::{Contrast, Device, FontSizes, Units};
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_fuzz::record;
 use otf_browser_layout::{Change, Fragment, Layout, Length, Natural, Size, Source, Special};
-use otf_browser_page::{Fonts, parse_document, scrolls_window, special, style_all};
+use otf_browser_page::{Fonts, canvas, parse_document, scrolls_window, special, style_all};
+use otf_browser_paint::{PaintError, View, paint};
 use otf_browser_style::{Impact, Origin, PageState, Rules, Style, StyleSheet};
 
 const PAGE: &str = "<body><div class=a>x<p class=b><b class=c>y<i class=a> z</i></b><img>\
@@ -124,6 +125,23 @@ fuzz_target!(|bytes: &[u8]| {
     // The one that has kept answers needs no more work.
     if let Ok(expected) = fresh.run(window, &*FONTS, 100_000) {
         let updated = layout.run(window, &*FONTS, 100_000).unwrap();
+        let scene = paint(
+            &otf_browser_paint::Source {
+                boxes: layout.boxes(),
+                page: &updated,
+                canvas: canvas(&document, |node| new.get(&node))
+                    .and_then(|node| layout.boxes().of(node)),
+                fonts: &|style, number| FONTS.face(style, number),
+            },
+            &View {
+                x: Length::ZERO,
+                y: Length::ZERO,
+                width: 800,
+                height: 600,
+                scale: 1.0,
+            },
+        );
+        assert!(!matches!(scene, Err(PaintError::Refused(_))), "{scene:?}");
         let updated = describe(&layout, &updated);
         assert_eq!(updated, describe(&fresh, &expected));
         record(before.is_ok_and(|before| before != updated));

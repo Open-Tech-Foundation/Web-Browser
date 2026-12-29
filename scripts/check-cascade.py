@@ -34,7 +34,6 @@ CHANGES = re.compile(r"createElement|innerHTML|\.style\b|setAttribute|setPropert
 OPEN = "an open question of the standard, csswg-drafts issue 13916"
 # Tests that must fail, for now or on purpose: if one passes, it is to be taken out.
 DIFFERENT = {
-    ("variable-supports-32.html", "color"): "need `background`, which comes next",
     ("var-ident-function.html", "--var-with-ident-fn"): "`ident()` is only a draft",
     ("var-ident-function.html", "--unparsed"): "`ident()` is only a draft",
     ("revert-rule-cycle.tentative.html", "color"): OPEN,

@@ -166,9 +166,24 @@ pub struct Line {
     /// The boxes in it that stand like letters: the number of the piece, and the left
     /// edge.
     pub objects: Vec<(usize, Length)>,
-    /// The inline boxes in it, outer ones first: the number of the box, and its left and
-    /// right edge, borders included.
-    pub boxes: Vec<(usize, Length, Length)>,
+    /// The inline boxes in it, outer ones first.
+    pub boxes: Vec<LineBox>,
+}
+
+/// A piece of an inline box in a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineBox {
+    /// The number of the box.
+    pub index: usize,
+    /// Its left edge, border included.
+    pub left: Length,
+    /// Its right edge.
+    pub right: Length,
+    /// Whether the box ends on the left. If not, it goes on in another line or piece, and
+    /// has no border there.
+    pub ends_left: bool,
+    /// Whether it ends on the right.
+    pub ends_right: bool,
 }
 
 /// Text in a line, all in one font and one direction.

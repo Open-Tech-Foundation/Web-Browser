@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use otf_browser_dom::{Document, NodeId};
 use otf_browser_style::values::{
-    Display, Float, Inside, Overflow, Position, Size, TablePart, TextDirection,
+    Display, Float, Inside, Outside, Overflow, Position, Size, TablePart, TextDirection,
 };
 use otf_browser_style::{Computed, Style};
 
@@ -176,6 +176,40 @@ impl BoxTree {
         self.by_node.get(&node).copied()
     }
 
+    /// All boxes in the order of the document, or in the `order` of a flexbox or grid, each
+    /// after the one that it is in. That is the innermost one, inline or not.
+    #[must_use]
+    pub fn in_order(&self) -> Vec<(BoxId, Option<BoxId>)> {
+        let mut found = Vec::with_capacity(self.count());
+        let mut rest = vec![self.root];
+        while let Some(id) = rest.pop() {
+            let Some(one) = self.get(id) else {
+                continue;
+            };
+            found.push((id, one.inside.or(one.parent)));
+            let start = rest.len();
+            match &one.content {
+                Content::Blocks(blocks) => rest.extend(blocks),
+                Content::Lines(lines) => {
+                    rest.extend(lines.items.iter().filter_map(|item| match item {
+                        Item::Open { id, is_first: true }
+                        | Item::Atom { id, .. }
+                        | Item::Apart(id) => Some(*id),
+                        _ => None,
+                    }))
+                }
+                Content::Replaced(_) | Content::Inline => {}
+            }
+            if let Some(children) = rest.get_mut(start..) {
+                if one.is_flexbox() || one.is_grid() {
+                    children.sort_by_key(|id| self.get(*id).map_or(0, |b| b.style.flex.order));
+                }
+                children.reverse();
+            }
+        }
+        found
+    }
+
     /// How many there are.
     #[must_use]
     pub fn count(&self) -> usize {
@@ -184,6 +218,38 @@ impl BoxTree {
 }
 
 impl LayoutBox {
+    /// The innermost inline box with a `position` that it is in, in the same lines. What is
+    /// in an inline box is beside it in the fragments, and not in it.
+    #[must_use]
+    pub fn inside(&self) -> Option<BoxId> {
+        self.inside
+    }
+
+    /// Whether it is an item of a flexbox or grid.
+    #[must_use]
+    pub fn is_item(&self) -> bool {
+        self.is_item
+    }
+
+    /// Whether it is a part of the lines around it, as the box of a `<span>` is.
+    #[must_use]
+    pub fn is_inline(&self) -> bool {
+        matches!(self.content, Content::Inline)
+    }
+
+    /// Whether it stands in a line like a letter.
+    #[must_use]
+    pub fn is_atom(&self) -> bool {
+        let is_inline = matches!(
+            self.style.boxes.display,
+            Display::Box {
+                outside: Outside::Inline,
+                ..
+            }
+        );
+        is_inline && !self.is_inline() && !self.is_item && !self.is_apart()
+    }
+
     /// Whether it does not stand where the boxes before it end.
     pub(crate) fn is_apart(&self) -> bool {
         self.is_positioned() || self.style.boxes.float != Float::None && !self.is_item
@@ -279,7 +345,8 @@ impl LayoutBox {
     }
 
     /// Whether what sticks out of it is seen: to the sides, and above and below.
-    pub(crate) fn lets_out(&self) -> (bool, bool) {
+    #[must_use]
+    pub fn lets_out(&self) -> (bool, bool) {
         let is_visible = |overflow| self.scrolls_window || overflow == Overflow::Visible;
         let boxes = &self.style.boxes;
         (is_visible(boxes.overflow_x), is_visible(boxes.overflow_y))
