@@ -1,5 +1,10 @@
 # cargo-deny: the supply-chain gate. Run as `tsr deny`.
 
+# What the browser is built for. Crates for other systems are in the lock file, but never
+# in a build.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
 [advisories]
 version = 2
 yanked = "deny"
@@ -76,6 +81,20 @@ allow = [
     "zerotrie",
     "zerovec",
     "zerovec-derive",
+    # Windows on Linux (D44), besides what is above already.
+    "cc",
+    "downcast-rs",
+    "find-msvc-tools",
+    "linux-raw-sys",
+    "memchr",
+    "pkg-config",
+    "quick-xml",
+    "rustix",
+    "shlex",
+    "wayland-backend",
+    "wayland-client",
+    "wayland-scanner",
+    "wayland-sys",
 ]
 
 [sources]

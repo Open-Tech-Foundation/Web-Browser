@@ -89,6 +89,17 @@ jobs:
       - uses: ./.github/actions/setup-tsr
       - run: tsr deny
 
+  window:
+    name: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y weston
+      - uses: ./.github/actions/setup-tsr
+      - run: tsr test:window
+
   fuzz:
     name: fuzz
     runs-on: ubuntu-latest

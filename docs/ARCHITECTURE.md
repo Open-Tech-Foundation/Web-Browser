@@ -166,9 +166,9 @@ Only where writing our own would be unsafe or wasteful. Each needs an entry in
 | Need | Candidate | State |
 |---|---|---|
 | TLS and cryptography | `rustls`, as in ES-Runtime | [D28](DECISIONS.md#d28-rustls-with-its-c-cryptography), accepted |
-| Linux system calls | `rustix`, as in ES-Runtime | To decide in M0 |
+| Linux system calls | `rustix`, as in ES-Runtime | For windows, [D44](DECISIONS.md#d44-wayland-only-through-wayland-client); for the sandbox, to decide in M2 |
 | Shaping and Unicode data | HarfRust, Skrifa, ICU4X, through Fonts | [D37](DECISIONS.md#d37-the-outside-crates-that-fonts-needs), accepted |
-| Window system | — | [Q1](DECISIONS.md#open-questions) |
+| Window system | `wayland-client` | [D44](DECISIONS.md#d44-wayland-only-through-wayland-client), accepted |
 | Async I/O in the network process | `tokio`, as in ES-Runtime | Comes with the HTTP project |
 
 ## 4. Page pipeline
@@ -484,3 +484,51 @@ stops the page with an explanation.
   [§7.5](#75-one-update-of-a-page). They get a design of their own in stage 2.
 - **Columns and printing** split a box over several fragments, for which §8.1 leaves
   room.
+
+## 9. Frames
+
+How a picture of a page gets to the screen, without the window ever waiting for the page
+([D45](DECISIONS.md#d45-the-window-never-waits-for-a-page)).
+
+```text
+page process                                   browser process
+page thread    parse ─> style ─> layout ─> paint ─> scene
+                                                      │
+drawing threads                                    pixels ══ shared memory ══> window thread ─> screen
+                                                                                 ▲  input, interface
+```
+
+### 9.1 Threads
+
+| Thread | Does | Never |
+|---|---|---|
+| **Window**, in the browser process | Input, the interface, putting pictures together, showing them | Waits for a page, the network or a file; does work whose size a page decides |
+| **Page**, in the page process | One update at a time ([§7.5](#75-one-update-of-a-page)) | Draws pixels |
+| **Drawing**, in the page process | Scenes to pixels | Reads the document |
+
+The window thread sleeps in one place, which any message, input or timer ends. All else that
+it calls comes back at once: sending to a page that does not read fails instead of waiting,
+and files are left to a thread of their own.
+
+### 9.2 A picture of a page
+
+- **Whole or not at all.** A page hands over finished parts, and then says that they are one
+  picture, with its number. Until then the window shows the one before.
+- **The page is told once per frame** of a new size, a new scroll position or input. If it is
+  behind, later news replaces older news. Presses and keys are kept, up to a limit.
+- **One at a time.** A page starts its next picture when the last one was taken, so a fast
+  page cannot fill the memory.
+- **A new size** shows the old picture at its place until there is a new one. It is not
+  stretched.
+
+### 9.3 Scrolling
+
+The window thread moves what it has at once, and tells the page where it is now. The page
+draws more than is in view, on the side it is scrolled to. Where nothing is drawn yet, the
+background of the page is shown. What of this belongs in 2D-Engine is open until M7 comes to
+it.
+
+### 9.4 A page that does not answer
+
+After some seconds the window says so, and offers to end it. Closing its tab, the other tabs
+and the interface work all that time.

@@ -354,7 +354,7 @@ it the standard.
 
 ## D43: One call to Fonts may take 131,072 steps
 
-2026-12-29. **Proposed.** The engine cannot stop a call to Fonts halfway, so Fonts counts
+2026-12-29, accepted 2026-12-30. The engine cannot stop a call to Fonts halfway, so Fonts counts
 its own work, and gives up beyond a limit that we set. That ends the layout of the page,
 as [ARCHITECTURE §8.8](ARCHITECTURE.md#88-limits) has it. `tsr measure:text` finds the
 longest text of eight kinds under a limit, and the slowest calls for it. On the
@@ -377,7 +377,43 @@ seconds.
 *Cost:* a page can hold up its own process for about ten frames with each call. The
 browser's interface is in another process, and does not wait for it. The slowest call is
 the least width of a paragraph; if Fonts makes that faster, or does it in parts, the
-limit can be looked at again.
+limit can be looked at again. Frame time does not hang on it, as the window never waits for
+a page ([D45](#d45-the-window-never-waits-for-a-page)).
+
+## D44: Wayland only, through wayland-client
+2026-12-30. Windows on Linux are Wayland's. `otf-browser-os` speaks it through
+`wayland-client`, and no other crate sees that.
+
+X11 lets any program read the keys and the windows of another, against what this browser is
+for. `winit` brings X11, and an interface made for games.
+
+With `wayland-client` come 18 crates, itself included. Five were here already with Fonts;
+13 are new:
+
+- `wayland-client`, `wayland-backend`, `wayland-scanner`, `wayland-sys`, `downcast-rs`
+- `rustix` and `linux-raw-sys`: system calls. `otf-browser-os` also uses `rustix` itself, for
+  shared memory and for waiting
+- `quick-xml`, `memchr`, `pkg-config`, `cc`, `find-msvc-tools`, `shlex`: only while building
+
+All are under the MIT, Apache-2.0 or Zlib licence, or offer one of them. No C is compiled or
+linked: that needs features which are off. `rustix` and the Wayland crates contain `unsafe`;
+ours needs none for windows. The lock file names some more, for other systems, which no
+build of ours uses. The extra protocols (windows, scaling, cursors, title bars) are
+description files under the MIT licence, kept in our repository, so that
+`wayland-protocols` is not one more crate.
+
+*Rejected:* `winit`; X11, also through XWayland; and speaking the protocol without a library.
+*Cost:* desktops without Wayland cannot run the browser.
+
+## D45: The window never waits for a page
+2026-12-30. How long the layout of a page takes depends on the page, and a hostile one makes
+it as slow as the limits allow. So the thread of the window does no work of a page and waits
+for none: [ARCHITECTURE §9](ARCHITECTURE.md#9-frames).
+
+*Rejected:* limits so low that every layout fits in a frame, which honest pages pass
+([D43](#d43-one-call-to-fonts-may-take-131072-steps)).
+*Cost:* while a page is busy, the window shows its last picture, and a quick scroll can show
+parts that are not drawn yet.
 
 ---
 
@@ -387,7 +423,6 @@ Each must be decided by the maintainer before the milestone that needs it.
 
 | # | Question | Recommendation | Needed by |
 |---|---|---|---|
-| Q1 | **Window system:** our own Wayland code, or a library such as `winit`? X11 too? | Wayland only, through a small Wayland protocol library, behind our own interface. X11 lets any program read another's input | M1 |
 | Q2 | **Identity:** which fixed user agent and language do sites see? | One honest user agent for all systems, and English. Offer the real language per site, since a fixed one hurts readers of Tamil and others | M3 |
 | Q3 | **Fonts:** which scripts do the bundled fonts cover? Chinese, Japanese and Korean are large | Cover the scripts of the largest languages in the package, and measure the size. Say so when a page needs a missing script | M7 |
 | Q4 | **Tracker list:** whose, and under what licence? | Decide after checking the licences of the known lists | M3 |
@@ -396,3 +431,4 @@ Each must be decided by the maintainer before the milestone that needs it.
 | Q7 | **DNS:** the system's resolver, or encrypted DNS? | The system's. Encrypted DNS means choosing a company to trust, so offer it as a setting | M3 |
 | Q8 | **History:** kept by default, or forgotten like site data? | Kept, encrypted, with a clear switch. It never leaves the machine | M8 |
 | Q9 | **Certificate revocation:** how, without telling anyone which sites are visited? | Research in M3. Accept short-lived certificates as they are | M9 |
+| Q10 | **Keyboard layouts:** Wayland gives the layout as text in the XKB format. Read it with `libxkbcommon`, which is C, or with a parser of our own? | Our own, for the part of the format that compositors send, with a fuzz target. Until then keys have numbers and no letters | M1 |

@@ -39,6 +39,13 @@ otf-fonts-bundled = "0.11.0"
 otf-fonts-core = "0.11.0"
 otf-fonts-layout = "0.11.0"
 otf-fonts-shape = "0.11.0"
+# Windows on Linux (D44). The last three are what the code made from the files in
+# `crates/otf-browser-os/protocols` uses.
+rustix = { version = "1.1.7", features = ["event", "fs"] }
+wayland-client = "0.31.15"
+bitflags = "2.13.3"
+wayland-backend = "0.3.17"
+wayland-scanner = "0.31.11"
 
 [workspace.lints.rust]
 missing_docs = "deny"

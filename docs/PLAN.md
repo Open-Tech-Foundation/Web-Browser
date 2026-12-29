@@ -52,8 +52,9 @@ caught.
 
 ## M1: Window and interface
 
-- [ ] Decide the window system (Q1)
-- [ ] `otf-browser-os`: window, keyboard, mouse, clipboard, scaling, input methods
+- [x] Decide the window system ([D44](DECISIONS.md#d44-wayland-only-through-wayland-client))
+- [ ] `otf-browser-os`: windows, scaling, mouse, the numbers of keys
+- [ ] `otf-browser-os`: keyboard layouts (Q10), clipboard, input methods
 - [ ] TreeFrame: a release, on the same Fonts as ours (upstream)
 - [ ] `jsx!` and the update loop; redraw only on change
 - [ ] Focus, keyboard navigation, hover, scrolling
@@ -70,7 +71,8 @@ CPU; and a rebuild with 40 tabs fits in one 60 Hz frame on the benchmark machine
 
 - [ ] Write the exact permissions of each process
 - [ ] `otf-browser-ipc`: messages, limits, flow control, with a fuzz target
-- [ ] A program for each kind of process, refusing any other version
+- [ ] A program for each kind of process, refusing any other version. Those for pages and the
+  network have no code for windows in them
 - [ ] Starting, identifying, ending and restarting processes
 - [ ] Shared memory for pixels, with sealed sizes
 - [ ] seccomp, Landlock, namespaces and resource limits
@@ -179,6 +181,9 @@ ends in an error, not a crash or a hang.
 
 ## M7: Paint, images and fonts
 
+- [ ] Colours, borders and text of a page as a 2D-Engine scene
+- [ ] The threads of [ARCHITECTURE §9](ARCHITECTURE.md#9-frames), tested with a page whose
+  layout never ends
 - [ ] Backgrounds, borders, gradients, shadows, transforms, opacity, stacking
 - [ ] Images: PNG, JPEG, WebP, AVIF, GIF, basic SVG, responsive sources
 - [ ] Web fonts; choose the bundled fonts (Q3)
@@ -188,7 +193,8 @@ ends in an error, not a crash or a hang.
 - [ ] The fingerprint page
 
 *Done when:* the saved pages match approved reference images; the fingerprint page
-gives the same answers on two different machines; and scrolling the saved pages
+gives the same answers on two different machines; a page whose layout takes seconds does
+not delay the interface, or the scrolling of what is drawn; and scrolling the saved pages
 keeps 60 frames a second on the benchmark machine.
 
 ## M8: The browser

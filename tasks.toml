@@ -107,12 +107,17 @@ run = "python3 -I scripts/chrome-fonts.py"
 [tasks."measure:text"]
 run = "cargo run --release --locked -p otf-browser-page --example text_work"
 
+# Windows on a desktop without a screen. Needs Weston or KWin.
+[tasks."test:window"]
+run = "python3 -I scripts/check-window.py"
+
 # Every fuzz target for 30 seconds, side by side. Needs a nightly toolchain and
 # cargo-fuzz.
 [tasks.fuzz]
 run = "./scripts/fuzz.sh"
 
 # What a pull request must pass, needing nothing beyond a Rust toolchain, Python
-# and, the first time, a network for the tests of others. `msrv`, `deny` and `fuzz` need extra tools, and run as their own CI jobs.
+# and, the first time, a network for the tests of others. `msrv`, `deny`, `fuzz` and
+# `test:window` need extra tools, and run as their own CI jobs.
 [tasks.ci]
 deps = ["docs:check", "crates", "checks:test", "fmt", "clippy", "test", "test:doc", "test:html5lib", "test:html-tree", "test:css", "test:selectors", "test:media", "test:cascade", "test:values", "test:layout", "test:hostile", "doc"]

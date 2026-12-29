@@ -6,4 +6,7 @@
 //! It is denied here too, and allowed item by item, with a reason. The interface
 //! to other crates is safe.
 //!
-//! Empty until milestone M1.
+//! So far it has [windows](window), on Linux.
+
+#[cfg(target_os = "linux")]
+pub mod window;
