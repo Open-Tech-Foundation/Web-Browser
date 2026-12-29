@@ -141,7 +141,7 @@ moves to a project of its own.
 | Images | Pixels | |
 | Decompression | Compress | |
 | Database | edb | Through our encrypting storage backend |
-| Interface layout | Typeset's `tree`, `style` and `layout` crates | **For the interface only, never for pages** |
+| Interface layout, painting, the element at a point | TreeFrame | **For the interface only, never for pages** |
 | JavaScript | es-engine | Stage 2 |
 | PDF | PDF | After the initial release |
 | Tasks, releases | tsr, release | |
@@ -152,8 +152,8 @@ Each needs the approval of that project before it starts.
 
 | Project | Change | Needed by |
 |---|---|---|
-| Typeset | `otf-typeset-paint`: its painter as a crate, and the element at a point. Accepted for 0.3 | M1 |
-| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width. Accepted, for the release after 0.9.1 | M6 |
+| TreeFrame | A release, on the version of Fonts that we use: 0.9.1 there is a second copy beside our 0.11 | M1 |
+| Fonts | Prepare a paragraph once, then give one line at a time, each with its own width. Released | M6 |
 | ES-Runtime | Split its HTTP protocol code and client into an OTF **HTTP** project, without its own error types, permissions and `User-Agent` | M3 |
 | es-engine | Promises, modules, RegExp, typed arrays, host objects, and more | M12 |
 | New: access kit | Screen reader support for native OTF programs | M10 |
@@ -200,8 +200,8 @@ vertical writing, right-to-left, frames in other processes, printing.
 Declarative, and redrawn only when something changes.
 
 ```text
-state ─> view(state) ─> UI tree ─> Typeset layout ─> scene ─> pixels ─> window
-  ▲                                      │
+state ─> view(state) ─> UI tree ─> TreeFrame ─> scene ─> pixels ─> window
+  ▲                                 │
   └──── update(action) <── input <── boxes + IDs
 ```
 

@@ -140,9 +140,14 @@ will need another answer.
 dependencies. Cookies, caching and privacy rules stay here. Needs the approval of
 ES-Runtime's maintainers for the work itself.
 
-## D23: Typeset's components for the interface
-2026-12-23. Its `tree`, `style` and `layout` crates, not the document product. Its
-painter moves into a crate of its own, rather than being copied.
+## D23: TreeFrame for the interface
+2026-12-23, changed 2026-12-29. The interface is laid out, painted and hit-tested by
+[TreeFrame](https://github.com/Open-Tech-Foundation/TreeFrame). At first this was to be
+Typeset's `tree`, `style` and `layout` crates; TreeFrame is those crates and their painter,
+as a project of their own.
+
+*Cost:* until it is released, builds that use it need a local link, and CI cannot build
+them. So no crate depends on it before that, or before M1 begins.
 
 ## D24: Stored data is encrypted
 2026-12-23. Before the first public release. edb leaves encryption to its host, so

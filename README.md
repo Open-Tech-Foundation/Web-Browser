@@ -95,7 +95,7 @@ OTF's own projects do most of the work below the engine.
 | [Pixels](https://github.com/Open-Tech-Foundation/Pixels) | Images |
 | [Compress](https://github.com/Open-Tech-Foundation/Compress) | Decompression |
 | [edb](https://github.com/Open-Tech-Foundation/edb) | Storage |
-| [Typeset](https://github.com/Open-Tech-Foundation/Typeset) | Layout of the browser's own interface |
+| [TreeFrame](https://github.com/Open-Tech-Foundation/TreeFrame) | Layout and painting of the browser's own interface |
 | [es-engine](https://github.com/Open-Tech-Foundation/es-engine) | JavaScript, from stage 2 |
 
 HTML, CSS, the DOM, page layout, the sandbox and the interface are written here. The

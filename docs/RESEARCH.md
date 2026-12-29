@@ -79,7 +79,7 @@ From their documents and source, on 2026-12-23.
 | Project | Finding |
 |---|---|
 | **2D-Engine** | CPU only; a GPU backend is planned. Its README calls it "not fast yet" |
-| **Typeset** | Its layout crate returns boxes linked to their elements, which is what input needs. Its painter is private to the document crate |
+| **TreeFrame** | Typeset's layout and painter as a project of their own. It finds the element at a point, gives an accessibility tree, and keeps a `Document` that is changed instead of rebuilt. Not released yet |
 | **ES-Runtime** | Its HTTP protocol crate has no I/O and no dependencies. Its client uses the runtime's error types, permissions and trust store. HTTP/3 is planned, not present |
 | **es-engine** | Strict mode only, no JIT. Its first version leaves out promises, modules, RegExp and typed arrays |
 | **edb** | File and in-memory storage behind a replaceable backend. Leaves encryption to its host |

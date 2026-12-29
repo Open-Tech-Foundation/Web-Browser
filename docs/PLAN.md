@@ -54,7 +54,7 @@ caught.
 
 - [ ] Decide the window system (Q1)
 - [ ] `otf-browser-os`: window, keyboard, mouse, clipboard, scaling, input methods
-- [ ] Typeset: its painter in a crate of its own (upstream)
+- [ ] TreeFrame: a release, on the same Fonts as ours (upstream)
 - [ ] `jsx!` and the update loop; redraw only on change
 - [ ] Focus, keyboard navigation, hover, scrolling
 - [ ] Text editing: cursor, selection, undo, right-to-left, input methods
