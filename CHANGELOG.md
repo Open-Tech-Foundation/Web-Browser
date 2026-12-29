@@ -53,6 +53,7 @@
   flexbox that wraps are as wide as all their lines.
 - An item of a flexbox that cannot shrink, and whose `flex-basis` is a percentage or its
   content, can be as narrow as its longest word where the smallest width is asked for.
+- Text is set by OTF Fonts 0.11, from crates.io.
 - A grid that repeats columns with `auto-fill` or `auto-fit` counts a percentage in its
   `max-width` or padding when it is as wide as its content.
 - A grid as wide as its content knows how high its rows are, and repeats columns with

@@ -35,10 +35,10 @@ otf-browser-html = { path = "crates/otf-browser-html" }
 otf-browser-layout = { path = "crates/otf-browser-layout" }
 otf-browser-style = { path = "crates/otf-browser-style" }
 # Fonts (D6), and the outside crates that it needs (D37).
-otf-fonts-bundled = "0.9.1"
-otf-fonts-core = "0.9.1"
-otf-fonts-layout = "0.9.1"
-otf-fonts-shape = "0.9.1"
+otf-fonts-bundled = "0.11.0"
+otf-fonts-core = "0.11.0"
+otf-fonts-layout = "0.11.0"
+otf-fonts-shape = "0.11.0"
 
 [workspace.lints.rust]
 missing_docs = "deny"
