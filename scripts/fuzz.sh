@@ -13,6 +13,8 @@ set -euo pipefail
 
 seconds="${1:-30}"
 shift || true
+# libFuzzer takes anything else as no limit.
+[[ "$seconds" =~ ^[1-9][0-9]*$ ]] || { echo "not a number of seconds: $seconds" >&2; exit 2; }
 host="$(rustc +nightly -vV | sed -n 's/^host: //p')"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"

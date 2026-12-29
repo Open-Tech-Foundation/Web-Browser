@@ -55,6 +55,7 @@
 - A limit on the work for the text of one paragraph, so that no single call holds up a page
   for long.
 - `tsr fuzz` fails for a target if too few of its inputs reach what it tests.
+- `tsr fuzz:trim` makes the saved inputs of the fuzz targets few again.
 - `text-indent` only for the first lines of a block, justified text beside floating boxes,
   and the place of floating and positioned boxes where a line ends, also between text of
   both directions.
