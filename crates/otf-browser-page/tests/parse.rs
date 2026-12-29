@@ -127,3 +127,22 @@ fn after_a_limit_there_is_no_more() {
     assert_eq!(parser.run(100), Err(LimitReached::Nodes));
     assert_eq!(parser.sink().document().node_count(), 3);
 }
+
+#[test]
+fn only_white_space_is_kept_after_a_column_in_a_template() -> Result<(), LimitReached> {
+    // Also between other text, which the standard ignores letter by letter.
+    let document = parse_document("<template><col>a b\nc</template>")?;
+    let nodes = document.descendants(document.root());
+    let template = nodes
+        .filter_map(|(node, _)| document.element(node)?.template_contents)
+        .next();
+    let inside = document.descendants(template.unwrap_or(document.root()));
+    let texts: Vec<_> = inside
+        .filter_map(|(node, _)| match document.data(node) {
+            Some(NodeData::Text(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, [" \n"]);
+    Ok(())
+}

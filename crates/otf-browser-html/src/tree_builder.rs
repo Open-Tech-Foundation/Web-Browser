@@ -1508,6 +1508,10 @@ impl<S: TreeSink> TreeBuilder<S> {
             item => Some(item),
         };
         if !self.current_is(&["colgroup"]) {
+            // Only what is not white space is ignored.
+            if let Some(Item::Characters(text)) = again {
+                self.insert_space(text)?;
+            }
             return DONE;
         }
         self.open.pop();
