@@ -25,11 +25,11 @@ use otf_2d_engine_scene::{
 };
 use otf_browser_layout::{BoxId, BoxTree, Fragment, Length};
 use otf_browser_style::Computed;
-use otf_browser_style::values::{Color, Display, EmptyCells, TablePart, Visibility};
+use otf_browser_style::values::{Color, Visibility};
 
 use border::{Dashes, Side};
 use color::drawn;
-use order::{Area, Part, border_area};
+use order::{Area, Part, border_area, is_hidden_cell};
 
 /// The most shapes, letters and dashes of one scene.
 pub const MAX_PARTS: usize = 4_000_000;
@@ -212,10 +212,16 @@ impl Painter<'_, '_> {
         if part.fragment.text.is_some() {
             return self.text(part, clip);
         }
-        let is_hidden = style.boxes.display == Display::Table(TablePart::Cell)
-            && style.text.empty_cells == EmptyCells::Hide
-            && part.fragment.children.is_empty();
-        if is_hidden {
+        if let Some(cell) = part.cell {
+            let color = drawn(&style.paint.background_color, &style.text.color);
+            let area = self.rect(cell).intersect(clip);
+            return if area.is_empty() {
+                Ok(())
+            } else {
+                self.fill(area, color)
+            };
+        }
+        if is_hidden_cell(part.fragment, part.source) {
             return Ok(());
         }
         let outer = self.rect(border_area(part.fragment, part.at));

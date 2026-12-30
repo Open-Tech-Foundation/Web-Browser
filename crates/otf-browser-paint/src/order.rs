@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 
 use otf_browser_layout::{BoxId, BoxTree, Fragment, LayoutBox, Length, Point};
-use otf_browser_style::values::{Display, Float, Inside, Overflow, Position, TablePart, ZIndex};
+use otf_browser_style::values::{
+    Color, Display, EmptyCells, Float, Inside, Overflow, Position, TablePart, TextDirection, ZIndex,
+};
 
 /// Left, top, right and bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +39,24 @@ pub(crate) struct Part<'a> {
     pub at: Point,
     /// What is seen of it.
     pub clip: Area,
+    /// If it is a row or another part of a table, the cell where its background is. That is
+    /// all that is drawn of it.
+    pub cell: Option<Area>,
+}
+
+/// The parts of a table that a cell is in, from the inside.
+#[derive(Clone, Copy)]
+struct Behind<'a> {
+    part: Part<'a>,
+    /// The one around it, by its number.
+    around: Option<usize>,
+}
+
+/// The groups of columns of a table, and its columns, each from left to right. Only those
+/// that are drawn are here.
+struct Columns<'a> {
+    groups: Vec<Part<'a>>,
+    single: Vec<Part<'a>>,
 }
 
 /// What is drawn next.
@@ -190,8 +210,10 @@ impl<'a> Order<'a> {
     }
 
     fn sort(&mut self, page: &'a Fragment, view: Area) {
-        let mut rest = vec![(page, Point::default(), view, 0)];
-        while let Some((fragment, at, clip, current)) = rest.pop() {
+        let mut behind: Vec<Behind<'a>> = Vec::new();
+        let mut tables: Vec<Columns<'a>> = Vec::new();
+        let mut rest = vec![(page, Point::default(), view, 0, Table::default())];
+        while let Some((fragment, at, clip, current, mut table)) = rest.pop() {
             let id = fragment.source;
             let Some(source) = self.boxes.get(id) else {
                 continue;
@@ -214,8 +236,39 @@ impl<'a> Order<'a> {
                 source,
                 at,
                 clip,
+                cell: None,
             };
-            if let Some(stack) = self.stacks.get_mut(index) {
+            let table_part = match source.style.boxes.display {
+                Display::Table(part) if !is_text => Some(part),
+                _ => None,
+            };
+            match table_part {
+                Some(TablePart::Cell) => {
+                    self.backgrounds(&part, table, (&tables, &behind), current);
+                    table = Table::default();
+                }
+                Some(TablePart::Caption) | None => {
+                    table = Table::default();
+                    if is_table(source) && !is_text {
+                        table.columns = Some(tables.len());
+                        tables.push(Columns::of(self.boxes, &part));
+                    }
+                }
+                Some(_) => {
+                    if has_background(source) {
+                        behind.push(Behind {
+                            part,
+                            around: table.behind,
+                        });
+                        table.behind = behind.len().checked_sub(1);
+                    }
+                }
+            }
+            let is_drawn = matches!(
+                table_part,
+                None | Some(TablePart::Cell | TablePart::Caption)
+            );
+            if let Some(stack) = self.stacks.get_mut(index).filter(|_| is_drawn) {
                 let list = if is_text || (source.is_inline() && kind(source) == Kind::Placed) {
                     &mut stack.lines
                 } else if own.is_some() {
@@ -233,8 +286,43 @@ impl<'a> Order<'a> {
                     x: at.x + placed.at.x,
                     y: at.y + placed.at.y,
                 };
-                rest.push((&placed.fragment, at, inside, index));
+                rest.push((&placed.fragment, at, inside, index, table));
             }
+        }
+    }
+
+    /// The backgrounds of the parts of a table that a cell begins in, over all of the cell
+    /// and nowhere else (CSS 2 §17.5.1).
+    fn backgrounds(
+        &mut self,
+        cell: &Part<'a>,
+        table: Table,
+        (tables, behind): (&[Columns<'a>], &[Behind<'a>]),
+        current: usize,
+    ) {
+        if is_hidden_cell(cell.fragment, cell.source) {
+            return;
+        }
+        let area = border_area(cell.fragment, cell.at);
+        let mut found = Vec::new();
+        let mut next = table.behind;
+        while let Some(one) = next.and_then(|at| behind.get(at)) {
+            found.push(one.part);
+            next = one.around;
+        }
+        let columns = table.columns.and_then(|at| tables.get(at));
+        if let Some(columns) = columns {
+            found.extend(columns.around(area, cell.source));
+        }
+        if let Some(stack) = self.stacks.get_mut(current) {
+            let parts = found.into_iter().rev().map(|part| {
+                Next::Part(Part {
+                    clip: cell.clip,
+                    cell: Some(area),
+                    ..part
+                })
+            });
+            stack.blocks.extend(parts);
         }
     }
 
@@ -267,6 +355,88 @@ impl<'a> Order<'a> {
         }
         found
     }
+}
+
+/// What a cell needs to know of its table: the number of its columns, and that of the
+/// innermost part that it is in.
+#[derive(Clone, Copy, Default)]
+struct Table {
+    columns: Option<usize>,
+    behind: Option<usize>,
+}
+
+impl<'a> Columns<'a> {
+    fn of(boxes: &'a BoxTree, table: &Part<'a>) -> Self {
+        let (mut groups, mut single) = (Vec::new(), Vec::new());
+        let mut add = |fragment: &'a Fragment, at: Point| {
+            let source = boxes.get(fragment.source)?;
+            let list = match source.style.boxes.display {
+                Display::Table(TablePart::Column) => &mut single,
+                Display::Table(TablePart::ColumnGroup) => &mut groups,
+                _ => return None,
+            };
+            if has_background(source) {
+                list.push(Part {
+                    fragment,
+                    source,
+                    at,
+                    clip: table.clip,
+                    cell: None,
+                });
+            }
+            Some(())
+        };
+        for group in &table.fragment.children {
+            let at = Point {
+                x: table.at.x + group.at.x,
+                y: table.at.y + group.at.y,
+            };
+            if add(&group.fragment, at).is_some() {
+                for column in &group.fragment.children {
+                    let at = Point {
+                        x: at.x + column.at.x,
+                        y: at.y + column.at.y,
+                    };
+                    add(&column.fragment, at);
+                }
+            }
+        }
+        for list in [&mut groups, &mut single] {
+            list.sort_by_key(|part| part.at.x);
+        }
+        Self { groups, single }
+    }
+
+    /// Those that a cell begins in, from the inside.
+    fn around(&self, cell: Area, source: &LayoutBox) -> Vec<Part<'a>> {
+        // A cell begins on the right if the text of its table does.
+        let is_rtl = source.style.direction.direction == TextDirection::Rtl;
+        let edge = if is_rtl { cell.right } else { cell.left };
+        let last = |list: &[Part<'a>]| {
+            let before = list.partition_point(|part| {
+                let left = part.at.x;
+                left < edge || !is_rtl && left == edge
+            });
+            let part = *list.get(before.checked_sub(1)?)?;
+            let right = border_area(part.fragment, part.at).right;
+            (edge < right || is_rtl && edge == right).then_some(part)
+        };
+        [last(&self.single), last(&self.groups)]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+}
+
+fn has_background(source: &LayoutBox) -> bool {
+    source.style.paint.background_color != Color::TRANSPARENT
+}
+
+/// Whether nothing is drawn where a cell is, as it is empty.
+pub(crate) fn is_hidden_cell(fragment: &Fragment, source: &LayoutBox) -> bool {
+    source.style.boxes.display == Display::Table(TablePart::Cell)
+        && source.style.text.empty_cells == EmptyCells::Hide
+        && fragment.children.is_empty()
 }
 
 /// What is seen of what is in a box: all of `clip`, unless its `overflow` says otherwise.

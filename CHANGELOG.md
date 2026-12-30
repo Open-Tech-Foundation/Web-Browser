@@ -35,6 +35,7 @@
 - Drawing: background colours, borders and text as a 2D-Engine scene, in the order of CSS.
   Only what is seen is drawn, and there is a limit on how much that can be. The browser
   does not show it yet.
+- Backgrounds of rows, columns and their groups, drawn in the cells and not between them.
 - `background`, so far only for a colour or `none`.
 - An inline box that goes on in another line has no border where it is broken.
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by

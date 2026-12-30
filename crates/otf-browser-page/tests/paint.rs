@@ -238,6 +238,74 @@ fn hidden_boxes_keep_what_is_visible_in_them() {
 }
 
 #[test]
+fn cells_have_the_backgrounds_of_what_they_begin_in() {
+    let cell = "padding:10px";
+    let page = |start: &str, rows: &str| {
+        format!("<table {start} style='border-spacing:10px;background:blue'>{rows}")
+    };
+    // Cells of 20 pixels, at 10, 40 and 70. The second goes on in the next row.
+    let rows = format!(
+        "<tr class=r><td style='{cell}'><td rowspan=2 style='{cell}'><td class=g style='{cell}'>
+         <tr><td style='{cell}'>"
+    );
+    check(
+        &page("", &rows),
+        &[
+            (20, 20, RED),
+            (35, 20, BLUE),
+            (50, 20, RED),
+            (50, 35, RED),
+            (50, 50, RED),
+            (80, 20, LIME),
+            (20, 50, BLUE),
+        ],
+    );
+    // A group is below its rows, and a column below both.
+    let rows = format!(
+        "<colgroup class=r><col><col class=g></colgroup>
+         <tr><td style='{cell}'><td style='{cell}'>
+         <tbody class=b style='background:white'><tr><td style='{cell}'>
+         <tr class=r><td style='{cell}'>"
+    );
+    check(
+        &page("", &rows),
+        &[
+            (20, 20, RED),
+            (50, 20, LIME),
+            (35, 20, BLUE),
+            (20, 50, WHITE),
+            (20, 65, BLUE),
+            (20, 80, RED),
+        ],
+    );
+    // In a table from right to left, the first column is on the right.
+    let rows = format!(
+        "<col class=g><col><tr><td style='{cell}'><td style='{cell}'>
+         <tr><td colspan=2 style='{cell}'>"
+    );
+    check(
+        &page(
+            "dir=rtl",
+            &format!("{rows}</table><style>table{{margin:0 auto 0 0}}</style>"),
+        ),
+        &[
+            (50, 20, LIME),
+            (20, 20, BLUE),
+            (20, 50, LIME),
+            (50, 50, LIME),
+        ],
+    );
+    // Nothing of the row is behind a cell that is not drawn.
+    check(
+        &page(
+            "",
+            &format!("<tr class=r><td style='{cell};empty-cells:hide'><td style='{cell}'>"),
+        ),
+        &[(20, 20, BLUE), (50, 20, RED)],
+    );
+}
+
+#[test]
 fn borders_have_their_styles() {
     let page = |style: &str| format!("<div class=s style='border:{style}'>");
     check(
