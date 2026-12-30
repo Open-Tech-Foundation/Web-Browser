@@ -107,6 +107,10 @@ run = "python3 -I scripts/chrome-fonts.py"
 [tasks."measure:text"]
 run = "cargo run --release --locked -p otf-browser-page --example text_work"
 
+# Shows a file in a window: `tsr show -- page.html`.
+[tasks.show]
+run = "cargo run --release --locked -p otf-browser-page --example show"
+
 # Windows on a desktop without a screen. Needs Weston or KWin.
 [tasks."test:window"]
 run = "python3 -I scripts/check-window.py"

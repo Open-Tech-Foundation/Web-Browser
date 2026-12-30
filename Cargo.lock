@@ -338,6 +338,7 @@ dependencies = [
  "otf-browser-dom",
  "otf-browser-html",
  "otf-browser-layout",
+ "otf-browser-os",
  "otf-browser-paint",
  "otf-browser-style",
  "otf-fonts-bundled",

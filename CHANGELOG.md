@@ -51,6 +51,8 @@
 - Windows on Wayland, in `otf-browser-os`: pictures, whole and broken scales, the mouse,
   and keys. The browser does not open one yet. `tsr test:window` tries them on a desktop
   without a screen.
+- A page works and is drawn on threads of its own, so that a window never waits for it. `tsr
+  show -- page.html` shows a file in a window, with the wheel and the arrow keys to scroll.
 - What keys type, from the keyboard layout of the desktop: modifiers, AltGr, several
   layouts, and keys that repeat. Accents that wait for a letter do not work yet. `tsr
   test:keymaps` compares it with libxkbcommon, and `tsr test:typing` presses real keys.

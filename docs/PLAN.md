@@ -189,8 +189,9 @@ ends in an error, not a crash or a hang.
 - [ ] Which border wins where the cells of a table share them; so far each cell draws its
   own half
 - [ ] Comparison of random pages with Chrome by their pixels, for boxes without text
-- [ ] The threads of [ARCHITECTURE §9](ARCHITECTURE.md#9-frames), tested with a page whose
-  layout never ends
+- [x] The threads of [ARCHITECTURE §9](ARCHITECTURE.md#9-frames), tested with a page whose
+  layout never ends, and a page shown in a window by them (`tsr show`)
+- [ ] Input for pages, kept up to a limit while a page is busy; several drawing threads
 - [ ] Background images, gradients, rounded borders, shadows, transforms, opacity, text
   decoration, list markers
 - [ ] Images: PNG, JPEG, WebP, AVIF, GIF, basic SVG, responsive sources

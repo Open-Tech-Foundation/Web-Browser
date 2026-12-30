@@ -33,6 +33,7 @@ otf-browser-css = { path = "crates/otf-browser-css" }
 otf-browser-dom = { path = "crates/otf-browser-dom" }
 otf-browser-html = { path = "crates/otf-browser-html" }
 otf-browser-layout = { path = "crates/otf-browser-layout" }
+otf-browser-os = { path = "crates/otf-browser-os" }
 otf-browser-paint = { path = "crates/otf-browser-paint" }
 otf-browser-style = { path = "crates/otf-browser-style" }
 # Drawing (D6).

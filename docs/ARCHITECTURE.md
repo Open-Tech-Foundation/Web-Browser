@@ -506,6 +506,11 @@ drawing threads                                    pixels ══ shared memory �
 | **Page**, in the page process | One update at a time ([§7.5](#75-one-update-of-a-page)) | Draws pixels |
 | **Drawing**, in the page process | Scenes to pixels | Reads the document |
 
+`Frames` in `otf-browser-page` is the two threads of a page, and `OpenPage` what the first
+one does. Until there are processes (M2), `examples/show.rs` has the window in the same
+program. A thread cannot be ended from outside, so a page that never comes back ends only
+with its process.
+
 The window thread sleeps in one place, which any message, input or timer ends. All else that
 it calls comes back at once: sending to a page that does not read fails instead of waiting,
 and files are left to a thread of their own.

@@ -4,7 +4,8 @@
 //! So far: the parser of `otf-browser-html` builds the document of `otf-browser-dom`,
 //! `otf-browser-style` gives each element a [style](style_all), and
 //! `otf-browser-layout` takes both, and is told what is [`special`]. It measures text
-//! with [`Fonts`].
+//! with [`Fonts`]. An [`OpenPage`] does all of it, and [`Frames`] lets it do so on threads
+//! of its own, so that a window never waits for a page.
 //!
 //! ```
 //! use otf_browser_page::parse_document;
@@ -18,9 +19,13 @@
 
 mod dom_sink;
 mod fonts;
+mod frames;
+mod open;
 
 pub use dom_sink::DomSink;
 pub use fonts::{Fonts, TEXT_WORK};
+pub use frames::{Frames, Picture};
+pub use open::{Drawing, OpenPage, PageError, PageView};
 
 use std::collections::HashMap;
 

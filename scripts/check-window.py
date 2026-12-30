@@ -4,7 +4,9 @@
     scripts/check-window.py [--built]
 
 Needs Weston or KWin. It starts one without a screen, in a folder of its own, so the desktop
-of the user is never touched, and runs `examples/window.rs` of `otf-browser-os` there. --built takes the program as it is, for a container without Rust.
+of the user is never touched, and runs programs there: `examples/window.rs` of `otf-browser-os`,
+and `examples/show.rs` of `otf-browser-page`, which shows pages. --built takes the programs
+as they are, for a container without Rust.
 """
 import os
 import shutil
@@ -21,9 +23,14 @@ BUS = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration
 <busconfig><type>session</type><listen>unix:tmpdir=.</listen><policy context="default">
 <allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/>
 </policy></busconfig>"""
-EXPECTED = ["connected", "has a size", *["is shown"] * 20, "is quiet", "is woken",
-            "refuses a wrong size", "the second has a size", "the second is shown",
-            "the first is closed", "done"]
+# Each program, its crate, what it is started with, and what it prints.
+PROGRAMS = [
+    ("window", "otf-browser-os", [],
+     ["connected", "has a size", *["is shown"] * 20, "is quiet", "is woken", "refuses a wrong size",
+      "the second has a size", "the second is shown", "the first is closed", "done"]),
+    ("show", "otf-browser-page", ["--check"],
+     ["the page is shown", "it is scrolled", "a page that never ends holds up no window", "done"]),
+]
 
 
 def desktops():
@@ -39,7 +46,7 @@ def desktops():
                                         "800", "--scale", scale]
 
 
-def check(command, program):
+def check(command, program, arguments, expected):
     with tempfile.TemporaryDirectory(prefix="otf-window-") as folder:
         env = {"PATH": os.environ["PATH"], "HOME": folder, "XDG_RUNTIME_DIR": folder, "LANG": "C.UTF-8",
                "XDG_CONFIG_HOME": folder, "QT_QPA_PLATFORM": "offscreen", "KWIN_COMPOSE": "Q"}
@@ -51,7 +58,7 @@ def check(command, program):
                 end = time.monotonic() + 20
                 while not os.path.exists(f"{folder}/test") and desktop.poll() is None and time.monotonic() < end:
                     time.sleep(0.05)
-                run = subprocess.run([program], env=env | {"WAYLAND_DISPLAY": "test"}, timeout=60,
+                run = subprocess.run([program, *arguments], env=env | {"WAYLAND_DISPLAY": "test"}, timeout=60,
                                      capture_output=True, text=True)
             finally:
                 # The group is this desktop and what it started.
@@ -60,7 +67,7 @@ def check(command, program):
                 except ProcessLookupError:
                     pass
                 desktop.wait(10)
-            if run.returncode == 0 and run.stdout.split("\n")[:-1] == EXPECTED:
+            if run.returncode == 0 and run.stdout.split("\n")[:-1] == expected:
                 return None
             log.seek(0)
             return f"{run.stdout}{run.stderr}\n--- the desktop\n{log.read()[-2000:]}"
@@ -68,19 +75,19 @@ def check(command, program):
 
 def main():
     if "--built" not in sys.argv:
-        subprocess.run(["cargo", "build", "-q", "--locked", "-p", "otf-browser-os", "--example", "window"],
-                       cwd=ROOT, check=True)
-    program = ROOT / "target/debug/examples/window"
+        for name, crate, *_ in PROGRAMS:
+            subprocess.run(["cargo", "build", "-q", "--locked", "-p", crate, "--example", name], cwd=ROOT, check=True)
     found = list(desktops())
     if not found:
         sys.exit("✗ needs Weston or KWin")
     failed = False
     for name, command in found:
-        problem = check(command, program)
-        print(f"{'✗' if problem else '✓'} windows on {name}")
-        if problem:
-            failed = True
-            print(problem)
+        for program, _, arguments, expected in PROGRAMS:
+            problem = check(command, ROOT / f"target/debug/examples/{program}", arguments, expected)
+            print(f"{'✗' if problem else '✓'} {program} on {name}")
+            if problem:
+                failed = True
+                print(problem)
     sys.exit(failed)
 
 
