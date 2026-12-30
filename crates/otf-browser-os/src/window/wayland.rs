@@ -17,6 +17,8 @@ use wayland_client::protocol::{
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 
+use crate::keyboard::{self, KeyError, Keyboard, KeymapError};
+
 use super::pixels::Stale;
 use super::protocols::cursor_shape::{
     wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
@@ -84,6 +86,7 @@ struct State {
     events: Vec<Event>,
     pointer: Option<Pointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    keys: Keyboard,
     /// The window that has the keyboard.
     focus: Option<WindowId>,
 }
@@ -200,6 +203,7 @@ impl Display {
                 events: Vec::new(),
                 pointer: None,
                 keyboard: None,
+                keys: Keyboard::default(),
                 focus: None,
             },
             woken: Arc::new(woken.map_err(std::io::Error::from)?),
@@ -381,13 +385,15 @@ impl Display {
                 }
                 Err(e) => return Err(lost(&e)),
             }
+            self.state.repeat();
             if !self.state.events.is_empty() {
                 return Ok(std::mem::take(&mut self.state.events));
             }
             let Some(reading) = self.queue.prepare_read() else {
                 continue;
             };
-            let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+            let first = until.into_iter().chain(self.state.keys.next()).min();
+            let left = first.map(|first| first.saturating_duration_since(Instant::now()));
             let socket = reading.connection_fd();
             let mut waiting = [
                 PollFd::new(&socket, wanted),
@@ -396,7 +402,11 @@ impl Display {
             let ready = poll(&mut waiting, left.map(time).as_ref());
             let [has_answer, is_woken] = waiting.map(|fd| !fd.revents().is_empty());
             match ready {
-                Ok(0) => return Ok(Vec::new()),
+                Ok(0) if until.is_some_and(|until| until <= Instant::now()) => {
+                    return Ok(Vec::new());
+                }
+                // It is time for a key to repeat.
+                Ok(0) => continue,
                 Ok(_) => {}
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(e) => return Err(WindowError::System(e.into())),
@@ -495,6 +505,15 @@ impl State {
     fn tell(&mut self, window: WindowId, kind: EventKind) {
         if self.windows.contains_key(&window) {
             self.events.push(Event { window, kind });
+        }
+    }
+
+    /// Tells of the key that is held down, if it is time.
+    fn repeat(&mut self) {
+        if let Some(window) = self.focus
+            && let Some(key) = self.keys.repeat(Instant::now())
+        {
+            self.tell(window, EventKind::Key(key));
         }
     }
 
@@ -808,6 +827,18 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
     }
 }
 
+/// The text of a keymap, from the file that the desktop shares.
+fn keymap(file: OwnedFd, size: u32) -> Result<Vec<u8>, KeyError> {
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    if size > keyboard::MAX_BYTES {
+        return Err(KeyError::Keymap(KeymapError::TooLarge));
+    }
+    let mut text = vec![0; size];
+    // Reading at a place leaves the file as it is for the other programs that have it.
+    let read = File::from(file).read_exact_at(&mut text, 0);
+    read.map(|()| text).map_err(|_| KeyError::NoKeymap)
+}
+
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     fn event(
         state: &mut Self,
@@ -817,7 +848,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        use wl_keyboard::{Event as E, KeyState};
+        use wl_keyboard::{Event as E, KeyState, KeymapFormat};
         match event {
             E::Enter { surface, .. } => {
                 state.focus = state.window_of(&surface);
@@ -825,7 +856,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                     state.tell(window, EventKind::Focused(true));
                 }
             }
+            E::Keymap { format, fd, size } => {
+                let text = match format {
+                    WEnum::Value(KeymapFormat::XkbV1) => keymap(fd, size),
+                    _ => Err(KeyError::NoKeymap),
+                };
+                let text = text.as_deref().map_err(Clone::clone);
+                state.keys.set_keymap(text);
+            }
+            E::RepeatInfo { rate, delay } => state.keys.set_pace(rate, delay),
             E::Leave { .. } => {
+                state.keys.leave();
                 if let Some(window) = state.focus.take() {
                     state.tell(window, EventKind::Focused(false));
                 }
@@ -835,16 +876,29 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 state: WEnum::Value(now),
                 ..
             } => {
-                let is_down = now == KeyState::Pressed;
-                if let Some(window) = state.focus {
-                    state.tell(window, EventKind::Key { code, is_down });
-                }
+                let Some(window) = state.focus else {
+                    return;
+                };
+                let key = if now == KeyState::Pressed {
+                    state.keys.press(code, Instant::now())
+                } else {
+                    state.keys.release(code)
+                };
+                state.tell(window, EventKind::Key(key));
             }
             E::Modifiers {
                 mods_depressed,
                 mods_latched,
+                mods_locked,
+                group,
                 ..
             } => {
+                state.keys.set_state(keyboard::State {
+                    depressed: mods_depressed,
+                    latched: mods_latched,
+                    locked: mods_locked,
+                    group,
+                });
                 // These four have fixed places in every layout.
                 let down = mods_depressed | mods_latched;
                 let modifiers = Modifiers {

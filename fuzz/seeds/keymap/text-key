@@ -1,0 +1,2 @@
+ÿkey <ALGR> { actions[1]= [ NoAction() ], groupsRedirect= 1, virtualMods= Hyper, [ {a, b} ] };
+modifier_map Mod1 { <ALGR> };

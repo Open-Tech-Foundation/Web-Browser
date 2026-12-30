@@ -6,7 +6,8 @@
 //! It is denied here too, and allowed item by item, with a reason. The interface
 //! to other crates is safe.
 //!
-//! So far it has [windows](window), on Linux.
+//! So far it has [windows](window), on Linux, and reads the layout of a [keyboard].
 
+pub mod keyboard;
 #[cfg(target_os = "linux")]
 pub mod window;

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Open real windows on a desktop that nobody sees, at several scales.
 
-    scripts/check-window.py
+    scripts/check-window.py [--built]
 
 Needs Weston or KWin. It starts one without a screen, in a folder of its own, so the desktop
-of the user is never touched, and runs `examples/window.rs` of `otf-browser-os` there.
+of the user is never touched, and runs `examples/window.rs` of `otf-browser-os` there. --built takes the program as it is, for a container without Rust.
 """
 import os
 import shutil
@@ -67,8 +67,9 @@ def check(command, program):
 
 
 def main():
-    subprocess.run(["cargo", "build", "-q", "--locked", "-p", "otf-browser-os", "--example", "window"],
-                   cwd=ROOT, check=True)
+    if "--built" not in sys.argv:
+        subprocess.run(["cargo", "build", "-q", "--locked", "-p", "otf-browser-os", "--example", "window"],
+                       cwd=ROOT, check=True)
     program = ROOT / "target/debug/examples/window"
     found = list(desktops())
     if not found:

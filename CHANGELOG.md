@@ -49,8 +49,11 @@
 - `unicode-bidi`, and with it `<bdi>`, `<bdo>` and the `dir` attribute in a line. An inline
   box begins on the side of its own direction.
 - Windows on Wayland, in `otf-browser-os`: pictures, whole and broken scales, the mouse,
-  and the numbers of keys. The browser does not open one yet. `tsr test:window` tries them on
-  a desktop without a screen.
+  and keys. The browser does not open one yet. `tsr test:window` tries them on a desktop
+  without a screen.
+- What keys type, from the keyboard layout of the desktop: modifiers, AltGr, several
+  layouts, and keys that repeat. Accents that wait for a letter do not work yet. `tsr
+  test:keymaps` compares it with libxkbcommon, and `tsr test:typing` presses real keys.
 - `text-align-last`.
 - White space between other text after a `<col>` in a `<template>` is kept.
 - A limit on the work for the text of one paragraph, so that no single call holds up a page

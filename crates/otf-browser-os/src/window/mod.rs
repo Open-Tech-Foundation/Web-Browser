@@ -13,6 +13,8 @@ mod wayland;
 
 use std::{fmt, io};
 
+use crate::keyboard::Key;
+
 pub use pixels::{Area, MAX_SIDE, Pixels, Size};
 pub use wayland::{Display, Waker};
 
@@ -21,7 +23,7 @@ pub use wayland::{Display, Waker};
 pub struct WindowId(u64);
 
 /// What happened, and in which window.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     /// The window.
     pub window: WindowId,
@@ -30,7 +32,7 @@ pub struct Event {
 }
 
 /// What can happen to a window. Positions are in its own pixels, from its top left corner.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
     /// It has another size or scale, or its first. It has to be drawn.
     Resized {
@@ -71,13 +73,8 @@ pub enum EventKind {
         /// Down.
         y: f64,
     },
-    /// A key, by its place on the keyboard. What letter that is comes later (Q10).
-    Key {
-        /// Its number, as in the input events of Linux.
-        code: u32,
-        /// Whether it is down now.
-        is_down: bool,
-    },
+    /// A key was pressed or let go, or types once more as it is still down.
+    Key(Key),
     /// The keys that change the meaning of others.
     Modifiers(Modifiers),
 }

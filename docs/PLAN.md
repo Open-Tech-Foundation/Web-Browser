@@ -53,8 +53,11 @@ caught.
 ## M1: Window and interface
 
 - [x] Decide the window system ([D44](DECISIONS.md#d44-wayland-only-through-wayland-client))
-- [ ] `otf-browser-os`: windows, scaling, mouse, the numbers of keys
-- [ ] `otf-browser-os`: keyboard layouts (Q10), clipboard, input methods
+- [x] `otf-browser-os`: windows, scaling, mouse
+- [x] `otf-browser-os`: keyboard layouts
+  ([D46](DECISIONS.md#d46-our-own-reader-for-keyboard-layouts))
+- [ ] `otf-browser-os`: dead keys and Compose, from the Compose tables of the system
+- [ ] `otf-browser-os`: clipboard, input methods
 - [ ] TreeFrame: a release, on the same Fonts as ours (upstream)
 - [ ] `jsx!` and the update loop; redraw only on change
 - [ ] Focus, keyboard navigation, hover, scrolling

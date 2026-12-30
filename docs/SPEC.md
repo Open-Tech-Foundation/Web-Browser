@@ -359,6 +359,7 @@ builds each part.
 | Memory of the boxes and where they are: 1 GiB | M6 |
 | Style rules and selectors, and each update of the layout: an amount of work that takes some seconds | M6 |
 | Image size in pixels, memory for decoded images | M7 |
+| The keyboard layout from the desktop: 1 MiB, key numbers up to 4,095, 16,384 symbols, 32 layouts, 64 levels. Beyond that keys have numbers and no letters | M1 |
 | Memory per page process | M2 |
 | Stored data per site | M8 |
 | Script time, memory and nesting | M12 |

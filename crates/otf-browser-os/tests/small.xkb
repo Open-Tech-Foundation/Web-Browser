@@ -1,0 +1,104 @@
+xkb_keymap {
+xkb_keycodes "(unnamed)" {
+	minimum = 8;
+	maximum = 708;
+	<AE01> = 10;
+	<AD03> = 26;
+	<LCTL> = 37;
+	<AC02> = 39;
+	<LFSH> = 50;
+	<CAPS> = 66;
+	<KP7> = 79;
+	<RALT> = 108;
+	<LVL3> = 92;
+	<I120> = 120;
+	indicator 1 = "Caps Lock";
+	virtual indicator 2 = "Num Lock";
+	alias <ALGR> = <RALT>;
+};
+xkb_types "complete" {
+	virtual_modifiers NumLock,LevelThree,Hyper=0x4000;
+	type "ONE_LEVEL" {
+		modifiers= none;
+		level_name[1]= "Any";
+	};
+	type "TWO_LEVEL" {
+		modifiers= Shift;
+		map[Shift]= 2;
+		level_name[1]= "Base";
+		level_name[2]= "Shift";
+	};
+	type "ALPHABETIC" {
+		modifiers= Shift+Lock;
+		map[Shift]= 2;
+		map[Lock]= 2;
+	};
+	type "KEYPAD" {
+		modifiers= Shift+NumLock;
+		map[Shift]= 2;
+		map[NumLock]= 2;
+	};
+	type "FOUR_LEVEL_SEMIALPHABETIC" {
+		modifiers= Shift+Lock+LevelThree;
+		map[Shift]= 2;
+		map[Lock]= 2;
+		map[LevelThree]= 3;
+		map[Shift+LevelThree]= 4;
+		map[Lock+LevelThree]= Level3;
+		preserve[Lock+LevelThree]= Lock;
+	};
+};
+xkb_compatibility "complete" {
+	virtual_modifiers NumLock,LevelThree,Hyper=0x4000;
+	interpret.useModMapMods= AnyLevel;
+	interpret.repeat= False;
+	interpret Num_Lock+AnyOf(all) {
+		virtualModifier= NumLock;
+		action= LockMods(modifiers=NumLock);
+	};
+	interpret ISO_Level3_Shift+AnyOf(all) {
+		virtualModifier= LevelThree;
+		useModMapMods=level1;
+		action= SetMods(modifiers=LevelThree,clearLocks);
+	};
+	interpret XF86Prev_VMode+AnyOfOrNone(all) {
+		repeat= True;
+		action= Private(type=0x86,data[0]=0x2d,data[1]=0x56);
+	};
+	interpret Any+Exactly(Lock) {
+		action= LockMods(modifiers=Lock);
+	};
+	interpret Any+AnyOf(all) {
+		action= SetMods(modifiers=modMapMods,clearLocks);
+	};
+	indicator "Caps Lock" {
+		whichModState= locked;
+		modifiers= Lock;
+	};
+};
+xkb_symbols "pc_de_ru" {
+	name[Group1]="German";
+	name[2]="Russian";
+	key <AE01> { [ 1, exclam ] };
+	key <AD03> {
+		symbols[Group1]= [ e, E, EuroSign, U20BD ],
+		symbols[Group2]= [ Cyrillic_u, Cyrillic_U ]
+	};
+	key <AC02> {
+		type= "FOUR_LEVEL_SEMIALPHABETIC",
+		symbols[1]= [ s, S, U017F, NoSymbol ]
+	};
+	key <LCTL> { [ Control_L ] };
+	key <LFSH> { [ Shift_L ] };
+	key <CAPS> { [ Caps_Lock ] };
+	key <KP7> { [ KP_Home, KP_7 ] };
+	key <LVL3> { [ ISO_Level3_Shift ] };
+	key <RALT> { type[Group1]= "ONE_LEVEL", symbols[Group1]= [ {U0BB8, U0BCD} ] };
+	key <I120> { repeat= No, [ XF86FromTheFuture ] };
+	modifier_map Shift { <LFSH> };
+	modifier_map Lock { <CAPS> };
+	modifier_map Control { <LCTL> };
+	modifier_map Mod5 { <LVL3> };
+	modifier_map Mod2 { };
+};
+};

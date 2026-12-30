@@ -415,6 +415,26 @@ for none: [ARCHITECTURE §9](ARCHITECTURE.md#9-frames).
 *Cost:* while a page is busy, the window shows its last picture, and a quick scroll can show
 parts that are not drawn yet.
 
+## D46: Our own reader for keyboard layouts
+2026-12-30. Wayland describes a keyboard as text in the format of XKB. `otf-browser-os`
+reads it itself, in safe Rust. A library in C would sit in the browser process, which no
+sandbox holds.
+
+It reads what desktops send and nothing more: the four sections of a compiled keymap, as
+`libxkbcommon` writes them. There are no files, rules or includes, and what it does not know
+is an error with the line. One thing is an error of a single key instead: the name of a symbol
+that we do not have. New versions of the library add names, and version 1.7 cuts two long
+ones short, so a stricter rule would leave whole desktops without a keyboard.
+
+The desktop counts the modifiers and tells them, so the reader passes over what keys do to
+them. Accents that wait for a letter (dead keys) and Compose are not in a keymap. They come
+from tables of their own, as the next step.
+
+`libxkbcommon` is what we compare with (`tsr test:keymaps`), and never a dependency.
+
+*Rejected:* `libxkbcommon`; `xkbcommon` crates, which call it; and only the numbers of keys.
+*Cost:* a new version of the format needs work here.
+
 ---
 
 ## Open questions
@@ -431,4 +451,3 @@ Each must be decided by the maintainer before the milestone that needs it.
 | Q7 | **DNS:** the system's resolver, or encrypted DNS? | The system's. Encrypted DNS means choosing a company to trust, so offer it as a setting | M3 |
 | Q8 | **History:** kept by default, or forgotten like site data? | Kept, encrypted, with a clear switch. It never leaves the machine | M8 |
 | Q9 | **Certificate revocation:** how, without telling anyone which sites are visited? | Research in M3. Accept short-lived certificates as they are | M9 |
-| Q10 | **Keyboard layouts:** Wayland gives the layout as text in the XKB format. Read it with `libxkbcommon`, which is C, or with a parser of our own? | Our own, for the part of the format that compositors send, with a fuzz target. Until then keys have numbers and no letters | M1 |

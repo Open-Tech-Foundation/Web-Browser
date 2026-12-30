@@ -62,7 +62,7 @@ mod linux {
         };
         let window = display.open("A window", asked);
         let size = next(&mut display, window, "has a size", pixels)?;
-        let shown = |kind| (kind == EventKind::Shown).then_some(());
+        let shown = |kind: EventKind| (kind == EventKind::Shown).then_some(());
 
         // More pictures than there are buffers, of which only the first is all new.
         let mut changed = size.all();

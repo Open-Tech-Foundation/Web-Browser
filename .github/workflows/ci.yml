@@ -90,15 +90,24 @@ jobs:
       - run: tsr deny
 
   window:
-    name: windows
+    name: windows and keys
     runs-on: ubuntu-latest
+    # libxkbcommon there goes by Unicode for capitals, as we do.
+    container: ubuntu:26.04
     steps:
+      - run: >
+          apt-get update && apt-get install -y --no-install-recommends
+          weston kwin-wayland dbus-daemon dbus-bin libxkbcommon0 xkb-data
+          python3 curl ca-certificates gcc libc6-dev git libcap2-bin
+      # KWin asks for real time, which no container gives, and then does not start.
+      - run: setcap -r "$(command -v kwin_wayland)"
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y weston
       - uses: ./.github/actions/setup-tsr
       - run: tsr test:window
+      - run: tsr test:keymaps
+      - run: tsr test:typing
 
   fuzz:
     name: fuzz
