@@ -46,6 +46,22 @@ def desktops():
                                         "800", "--scale", scale]
 
 
+def stop(desktop):
+    """Ends a desktop, which leads a session of its own, and all that it started. Comes back when
+    nothing of it is left to write into its folder."""
+    for signal, seconds in ((15, 10), (9, 5)):
+        end = time.monotonic() + seconds
+        try:
+            os.killpg(desktop.pid, signal)
+            while time.monotonic() < end:
+                # Its number is not given to others while one of the group is there.
+                desktop.poll()
+                os.killpg(desktop.pid, 0)
+                time.sleep(0.02)
+        except ProcessLookupError:
+            return
+
+
 def check(command, program, arguments, expected):
     with tempfile.TemporaryDirectory(prefix="otf-window-") as folder:
         env = {"PATH": os.environ["PATH"], "HOME": folder, "XDG_RUNTIME_DIR": folder, "LANG": "C.UTF-8",
@@ -61,12 +77,7 @@ def check(command, program, arguments, expected):
                 run = subprocess.run([program, *arguments], env=env | {"WAYLAND_DISPLAY": "test"}, timeout=60,
                                      capture_output=True, text=True)
             finally:
-                # The group is this desktop and what it started.
-                try:
-                    os.killpg(desktop.pid, 15)
-                except ProcessLookupError:
-                    pass
-                desktop.wait(10)
+                stop(desktop)
             if run.returncode == 0 and run.stdout.split("\n")[:-1] == expected:
                 return None
             log.seek(0)

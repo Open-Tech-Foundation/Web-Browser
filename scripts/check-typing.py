@@ -4,7 +4,8 @@
     scripts/check-typing.py [--built]
 
 Needs KWin, the one desktop that lets a test press keys without a plugin of its own. The
-layouts are German and Russian, with Alt and Shift to switch between them. --built takes the program as it is, for a container without Rust.
+layouts are German and Russian, with Alt and Shift to switch between
+them. --built takes the program as it is, for a container without Rust.
 """
 import os
 import select
@@ -137,11 +138,7 @@ def main():
                     time.sleep(0.05)
                 problems = check(folder, ROOT / "target/debug/examples/typing", env)
             finally:
-                try:
-                    os.killpg(desktop.pid, 15)
-                except ProcessLookupError:
-                    pass
-                desktop.wait(10)
+                desktop_of.stop(desktop)
     for problem in problems:
         print(f"    {problem}")
     print(f"{'✗' if problems else '✓'} typing on KWin, in German and Russian")
