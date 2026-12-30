@@ -192,8 +192,11 @@ ends in an error, not a crash or a hang.
 - [x] The threads of [ARCHITECTURE §9](ARCHITECTURE.md#9-frames), tested with a page whose
   layout never ends, and a page shown in a window by them (`tsr show`)
 - [ ] Input for pages, kept up to a limit while a page is busy; several drawing threads
-- [ ] Background images, gradients, rounded borders, shadows, transforms, opacity, text
-  decoration, list markers
+- [x] Linear and radial gradients with the places, sizes and repeats of backgrounds, round
+  corners, shadows of boxes, opacity
+- [ ] Conic gradients, and round shadows of corners that are not circles, once 2D-Engine has
+  them; colours of gradients mixed in other spaces; `background-clip: text`
+- [ ] Transforms, text decoration, shadows of text, list markers
 - [ ] Images: PNG, JPEG, WebP, AVIF, GIF, basic SVG, responsive sources
 - [ ] Web fonts; choose the bundled fonts (Q3)
 - [ ] Boxes that scroll inside others, and `sticky` boxes that follow

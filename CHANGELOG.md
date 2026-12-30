@@ -36,7 +36,8 @@
   Only what is seen is drawn, and there is a limit on how much that can be. The browser
   does not show it yet.
 - Backgrounds of rows, columns and their groups, drawn in the cells and not between them.
-- `background`, so far only for a colour or `none`.
+- Linear and radial gradients, `background` with places, sizes and repeats, round corners,
+  `box-shadow` and `opacity`. A picture that is painted over too often is not drawn.
 - An inline box that goes on in another line has no border where it is broken.
 - `tsr test:layout`: the tests of Web Platform Tests that state positions in the page, by
   area, with a list of the known failures and why they fail.

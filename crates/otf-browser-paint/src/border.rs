@@ -5,6 +5,7 @@ use otf_2d_engine_geom::{Path, PathBuilder, Point, Rect};
 use otf_browser_style::values::BorderStyle;
 
 use crate::color::darker;
+use crate::corners::Round;
 
 /// One side of a border, with its width in pixels of the screen.
 #[derive(Clone, Copy, Debug)]
@@ -173,4 +174,168 @@ fn line(outer: Rect, side: &Side, at: usize, view: Rect) -> Option<Dashes> {
         lengths,
         color,
     })
+}
+
+/// A part of a border with round corners.
+#[derive(Debug)]
+pub(crate) struct Ring {
+    pub color: Color,
+    pub shape: RingShape,
+    /// The sides that it is of, unless it is of all.
+    pub within: Option<Path>,
+}
+
+#[derive(Debug)]
+pub(crate) enum RingShape {
+    /// What is between two lines, by the even-odd rule.
+    Fill(Path),
+    /// A line of this width, of dashes so long and gaps so long. Dots have no length.
+    Line {
+        path: Path,
+        width: f64,
+        lengths: (f64, f64),
+        count: f64,
+    },
+}
+
+/// More dashes than this in one border are not told apart from a line.
+const MAX_DASHES: f64 = 20_000.0;
+
+/// What is drawn of one side: from which part of its width to which, and in which colour.
+#[derive(Clone, Copy, PartialEq)]
+struct Band {
+    from: f64,
+    to: f64,
+    color: Color,
+    /// The style and the width, if it is a line of dashes.
+    dashes: Option<(BorderStyle, f64)>,
+}
+
+/// The border of a box with round corners, the sides being the top, right, bottom and left
+/// one.
+pub(crate) fn rings(outer: &Round, sides: &[Side; 4]) -> Vec<Ring> {
+    // What looks the same is one shape, so that no line is seen where two sides meet.
+    let mut bands: Vec<(Band, [bool; 4])> = Vec::new();
+    for (at, side) in sides.iter().enumerate() {
+        if side.width <= 0.0 || side.color.is_transparent() {
+            continue;
+        }
+        for band in bands_of(side, matches!(at, 0 | 3)).into_iter().flatten() {
+            let found = bands.iter().position(|(other, _)| *other == band);
+            let place = found.unwrap_or(bands.len());
+            if found.is_none() {
+                bands.push((band, [false; 4]));
+            }
+            if let Some(is_of) = bands.get_mut(place).and_then(|(_, of)| of.get_mut(at)) {
+                *is_of = true;
+            }
+        }
+    }
+    let widths = sides.map(|side| side.width);
+    let line = |part: f64| outer.inset(widths.map(|width| width * part));
+    let ring = |(band, is_of): (Band, [bool; 4])| {
+        let mut all = is_of.iter().zip(widths);
+        let is_all = all.all(|(is, width)| *is || width <= 0.0);
+        let dashed = band
+            .dashes
+            .and_then(|(style, width)| dashed(&line(0.5), style, width));
+        let shape = dashed.unwrap_or_else(|| {
+            let mut path = PathBuilder::new();
+            line(band.from).add_to(&mut path);
+            line(band.to).add_to(&mut path);
+            RingShape::Fill(path.build())
+        });
+        Ring {
+            color: band.color,
+            shape,
+            within: (!is_all).then(|| wedges(outer.rect, widths, is_of)),
+        }
+    };
+    bands.into_iter().map(ring).collect()
+}
+
+/// The dashes along a line, unless they are too many.
+fn dashed(line: &Round, style: BorderStyle, width: f64) -> Option<RingShape> {
+    let (dash, gap) = match style {
+        BorderStyle::Dotted => (width, width),
+        _ if width < 3.0 => (width * 3.0, width * 2.0),
+        _ => (width * 2.0, width),
+    };
+    let length = line.length();
+    let count = (length / (dash + gap)).round().max(1.0);
+    let period = length / count;
+    let is_round = style == BorderStyle::Dotted && width > 1.0;
+    let dash = if is_round { 0.0 } else { dash.min(period) };
+    (count <= MAX_DASHES).then(|| RingShape::Line {
+        path: line.path(),
+        width,
+        lengths: (dash, period - dash),
+        count,
+    })
+}
+
+fn bands_of(side: &Side, is_first: bool) -> [Option<Band>; 2] {
+    let dark = darker(side.color);
+    let shaded = |is_dark: bool| if is_dark { dark } else { side.color };
+    let part = |of: f64| (side.width / of).round() / side.width;
+    let band = |from: f64, to: f64, color: Color| Band {
+        from,
+        to,
+        color,
+        dashes: None,
+    };
+    let (first, second) = match side.style {
+        BorderStyle::None | BorderStyle::Hidden => return [None, None],
+        BorderStyle::Double if side.width >= 3.0 => (
+            band(0.0, part(3.0), side.color),
+            Some(band(1.0 - part(3.0), 1.0, side.color)),
+        ),
+        BorderStyle::Solid | BorderStyle::Double => (band(0.0, 1.0, side.color), None),
+        BorderStyle::Inset => (band(0.0, 1.0, shaded(is_first)), None),
+        BorderStyle::Outset => (band(0.0, 1.0, shaded(!is_first)), None),
+        BorderStyle::Groove | BorderStyle::Ridge => {
+            let is_dark = is_first == (side.style == BorderStyle::Groove);
+            (
+                band(0.0, part(2.0), shaded(is_dark)),
+                Some(band(part(2.0), 1.0, shaded(!is_dark))),
+            )
+        }
+        BorderStyle::Dashed | BorderStyle::Dotted => {
+            let dashes = Some((side.style, side.width));
+            let whole = band(0.0, 1.0, side.color);
+            (Band { dashes, ..whole }, None)
+        }
+    };
+    [Some(first), second]
+}
+
+/// The areas of some sides. All four together are the whole box: each ends at the lines from
+/// the corners through those of the inside, which go on until two of them meet.
+fn wedges(rect: Rect, [top, right, bottom, left]: [f64; 4], is_of: [bool; 4]) -> Path {
+    let reach = |length: f64, both: f64| if both > 0.0 { length / both } else { 1e9 };
+    let far = reach(rect.width(), left + right).min(reach(rect.height(), top + bottom));
+    let Rect { x0, y0, x1, y1 } = rect;
+    let outer = [
+        Point::new(x0, y0),
+        Point::new(x1, y0),
+        Point::new(x1, y1),
+        Point::new(x0, y1),
+    ];
+    let inner = [
+        Point::new(x0 + left * far, y0 + top * far),
+        Point::new(x1 - right * far, y0 + top * far),
+        Point::new(x1 - right * far, y1 - bottom * far),
+        Point::new(x0 + left * far, y1 - bottom * far),
+    ];
+    let mut path = PathBuilder::new();
+    let corners = outer.into_iter().zip(inner);
+    let next = corners.clone().cycle().skip(1);
+    for ((from, to), _) in corners.zip(next).zip(is_of).filter(|(_, is)| *is) {
+        path.move_to(from.0);
+        for point in [to.0, to.1, from.1] {
+            path.line_to(point);
+        }
+        path.close();
+    }
+    path.build()
 }

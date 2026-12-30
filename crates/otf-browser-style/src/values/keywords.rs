@@ -41,6 +41,18 @@ macro_rules! keywords {
 }
 
 keywords! {
+    /// The area of a box that a background is in.
+    BackgroundBox { Border "border-box", Padding "padding-box", Content "content-box", }
+    /// What a background image moves with.
+    Attachment { Scroll "scroll", Fixed "fixed", Local "local", }
+    /// How often an image is there: as often as it fits, with parts of it at the ends or with
+    /// space between, or once.
+    Tile { Repeat "repeat", Space "space", Round "round", None "no-repeat", }
+    /// How far a radial gradient goes.
+    Extent {
+        ClosestSide "closest-side", ClosestCorner "closest-corner",
+        FarthestSide "farthest-side", FarthestCorner "farthest-corner",
+    }
     /// Which way text goes.
     TextDirection { Ltr "ltr", Rtl "rtl", }
     /// How text of both directions is mixed.

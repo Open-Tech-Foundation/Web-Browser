@@ -5,6 +5,7 @@ use otf_browser_css::{Source, TokenKind, Value, Values};
 
 use crate::property::{Longhand, Property as P, inline};
 use crate::values::{Reader, is_names, is_plain_tracks, stretch_word, track_size, whole};
+use crate::values::{parts, places, up_to_four};
 
 static SHORTHANDS: LazyLock<Vec<&'static Entry>> =
     LazyLock::new(|| LISTS.iter().copied().flatten().collect());
@@ -318,23 +319,170 @@ fn list_style<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
     ])
 }
 
-/// A colour and `none`, in any order. There are no images yet, nor anything about them.
+/// Images with commas between them, the last with a colour, each with what belongs to it.
 fn background<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let layers = parts(values)?;
+    let last = layers.len().checked_sub(1)?;
     let mut color = None;
-    let mut has_none = false;
-    for item in items(values, 2)? {
-        let is_none = item
-            .as_word()
-            .is_some_and(|word| word.eq_ignore_ascii_case("none"));
-        if is_none && !has_none {
-            has_none = true;
-        } else if !is_none && color.is_none() {
-            color = Some(item);
-        } else {
+    let mut lists: [Vec<String>; 8] = Default::default();
+    for (index, layer) in layers.iter().enumerate() {
+        let mut rest = layer.clone();
+        // The image, places, size, repeat, attachment and boxes.
+        let mut found: [Option<String>; 8] = Default::default();
+        let [image, x, y, size, repeat, attachment, origin, clip] = &mut found;
+        let mut is_any = false;
+        loop {
+            rest.skip_whitespace();
+            if rest.is_empty() {
+                break;
+            }
+            is_any = true;
+            let one = rest.clone().take_one()?;
+            let (two, _) = rest.split_items(2);
+            let has_two = !rest
+                .split_items(1)
+                .1
+                .clone()
+                .take_one()
+                .is_none_or(|v| v.is_empty());
+            let is = |property: P, values: &Values<'_>| property.accepts(values);
+            if image.is_none() && is(P::BackgroundImage, &one) {
+                *image = Some(one.text().to_owned());
+            } else if repeat.is_none() && has_two && is(P::BackgroundRepeat, &two) {
+                *repeat = Some(two.text().to_owned());
+                rest.take_one()?;
+            } else if repeat.is_none() && is(P::BackgroundRepeat, &one) {
+                *repeat = Some(one.text().to_owned());
+            } else if attachment.is_none() && is(P::BackgroundAttachment, &one) {
+                *attachment = Some(one.text().to_owned());
+            } else if origin.is_none() && is(P::BackgroundOrigin, &one) {
+                *origin = Some(one.text().to_owned());
+            } else if clip.is_none() && is(P::BackgroundClip, &one) {
+                *clip = Some(one.text().to_owned());
+            } else if x.is_none() && is_place(&one) {
+                let mut count = 1_usize;
+                while count < 4
+                    && rest
+                        .split_items(count)
+                        .1
+                        .take_one()
+                        .is_some_and(|v| is_place(&v))
+                {
+                    count = count.saturating_add(1);
+                }
+                let (place, mut after) = rest.split_items(count);
+                let (across, down) = place_texts(&place)?;
+                (*x, *y) = (Some(across), Some(down));
+                if matches!(
+                    after.clone().take_one().and_then(Values::only),
+                    Some(Value::Token(TokenKind::Delim('/')))
+                ) {
+                    after.take_one()?;
+                    let (two, _) = after.split_items(2);
+                    let one = after.clone().take_one()?;
+                    let count = if is(P::BackgroundSize, &two) { 2 } else { 1 };
+                    let written = if count == 2 { two } else { one };
+                    if !is(P::BackgroundSize, &written) {
+                        return None;
+                    }
+                    *size = Some(written.text().to_owned());
+                    after = after.split_items(count).1;
+                }
+                rest = after;
+                continue;
+            } else if color.is_none() && index == last {
+                color = Some(one);
+            } else {
+                return None;
+            }
+            rest.take_one()?;
+        }
+        if !is_any {
             return None;
         }
+        // One box is for both.
+        let clip_text = clip.take().or_else(|| origin.clone());
+        *clip = clip_text;
+        let initial = [
+            "none",
+            "0%",
+            "0%",
+            "auto",
+            "repeat",
+            "scroll",
+            "padding-box",
+            "border-box",
+        ];
+        for ((list, one), initial) in lists.iter_mut().zip(found).zip(initial) {
+            list.push(one.unwrap_or_else(|| initial.to_owned()));
+        }
     }
-    Some(vec![color.map_or(INITIAL, Piece::Written)])
+    let color = color.map_or(INITIAL, Piece::Written);
+    let lists = lists.iter().map(|list| made(&list.join(", ")));
+    Some(std::iter::once(color).chain(lists).collect())
+}
+
+fn made(css: &str) -> Piece<'static> {
+    Piece::Made(Arc::new(Source::new(css)))
+}
+
+/// Whether this can be a part of a place.
+fn is_place(value: &Values<'_>) -> bool {
+    P::BackgroundPositionX.accepts(value) || P::BackgroundPositionY.accepts(value)
+}
+
+/// The values for across and for down of a place.
+fn place_texts(values: &Values<'_>) -> Option<(String, String)> {
+    let (x, y) = places(&up_to_four(&mut values.clone())?)?;
+    let text = |values: &[Values<'_>], property: P| {
+        let text = match values {
+            [] => "center".to_owned(),
+            values => {
+                let texts: Vec<&str> = values.iter().map(Values::text).collect();
+                texts.join(" ")
+            }
+        };
+        property
+            .accepts(&Source::new(&text).values())
+            .then_some(text)
+    };
+    Some((
+        text(&x, P::BackgroundPositionX)?,
+        text(&y, P::BackgroundPositionY)?,
+    ))
+}
+
+fn background_position<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let places: Option<Vec<_>> = parts(values)?.iter().map(place_texts).collect();
+    let (x, y): (Vec<_>, Vec<_>) = places?.into_iter().unzip();
+    Some(vec![made(&x.join(", ")), made(&y.join(", "))])
+}
+
+/// One to four across, and after a slash one to four down.
+fn border_radius<'a>(values: &Values<'a>) -> Option<Vec<Piece<'a>>> {
+    let parts = split_slashes(values);
+    let four = |values: &Values<'a>| {
+        let all = items(values, 4)?;
+        let first = all.first()?.clone();
+        let second = all.get(1).unwrap_or(&first).clone();
+        let third = all.get(2).unwrap_or(&first).clone();
+        let fourth = all.get(3).unwrap_or(&second).clone();
+        // More than one word is for one corner only.
+        let is_one = |one: &Values<'_>| P::BorderTopLeftRadius.accepts(one);
+        let four = [first, second, third, fourth];
+        four.iter().all(is_one).then_some(four)
+    };
+    let (across, down) = match &parts[..] {
+        [both] => (four(both)?, four(both)?),
+        [across, down] => (four(across)?, four(down)?),
+        _ => return None,
+    };
+    let corners = across.iter().zip(&down);
+    Some(
+        corners
+            .map(|(across, down)| made(&format!("{} {}", across.text(), down.text())))
+            .collect(),
+    )
 }
 
 /// The parts between slashes.
@@ -641,7 +789,35 @@ const LISTS: [&[Entry]; 8] = [
         Entry {
             name: "background",
             way: Way::Own(background),
-            slots: &[&[same(P::BackgroundColor)]],
+            slots: &[
+                &[same(P::BackgroundColor)],
+                &[same(P::BackgroundImage)],
+                &[same(P::BackgroundPositionX)],
+                &[same(P::BackgroundPositionY)],
+                &[same(P::BackgroundSize)],
+                &[same(P::BackgroundRepeat)],
+                &[same(P::BackgroundAttachment)],
+                &[same(P::BackgroundOrigin)],
+                &[same(P::BackgroundClip)],
+            ],
+        },
+        Entry {
+            name: "background-position",
+            way: Way::Own(background_position),
+            slots: &[
+                &[same(P::BackgroundPositionX)],
+                &[same(P::BackgroundPositionY)],
+            ],
+        },
+        Entry {
+            name: "border-radius",
+            way: Way::Own(border_radius),
+            slots: &[
+                &[same(P::BorderTopLeftRadius)],
+                &[same(P::BorderTopRightRadius)],
+                &[same(P::BorderBottomRightRadius)],
+                &[same(P::BorderBottomLeftRadius)],
+            ],
         },
         any(
             "border",

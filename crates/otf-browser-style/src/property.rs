@@ -208,7 +208,20 @@ impl Property {
             | Self::BorderRightStyle
             | Self::BorderBottomStyle
             | Self::BorderLeftStyle
+            | Self::BorderTopLeftRadius
+            | Self::BorderTopRightRadius
+            | Self::BorderBottomRightRadius
+            | Self::BorderBottomLeftRadius
             | Self::BackgroundColor
+            | Self::BackgroundImage
+            | Self::BackgroundPositionX
+            | Self::BackgroundPositionY
+            | Self::BackgroundSize
+            | Self::BackgroundRepeat
+            | Self::BackgroundAttachment
+            | Self::BackgroundOrigin
+            | Self::BackgroundClip
+            | Self::BoxShadow
             | Self::Opacity
             | Self::ZIndex
             | Self::EmptyCells => Impact::Draw,
@@ -342,6 +355,10 @@ properties! {
         BorderRightColor "border-right-color" right_color: Color = Color::Current, color;
         BorderBottomColor "border-bottom-color" bottom_color: Color = Color::Current, color;
         BorderLeftColor "border-left-color" left_color: Color = Color::Current, color;
+        BorderTopLeftRadius "border-top-left-radius" top_left: Radius = Radius::ZERO, radius;
+        BorderTopRightRadius "border-top-right-radius" top_right: Radius = Radius::ZERO, radius;
+        BorderBottomRightRadius "border-bottom-right-radius" bottom_right: Radius = Radius::ZERO, radius;
+        BorderBottomLeftRadius "border-bottom-left-radius" bottom_left: Radius = Radius::ZERO, radius;
     }
     /// How boxes share room: flexboxes, and what grids have in common with them.
     flex FlexStyle false {
@@ -379,6 +396,15 @@ properties! {
     /// What is drawn, so far as it is known here.
     paint PaintStyle false {
         BackgroundColor "background-color" background_color: Color = Color::TRANSPARENT, color;
+        BackgroundImage "background-image" images: List<Image> = List([Image::None].into()), |v, r| list(v, r, image);
+        BackgroundPositionX "background-position-x" x: List<Edge> = List([Edge::START].into()), |v, r| list(v, r, edge_across);
+        BackgroundPositionY "background-position-y" y: List<Edge> = List([Edge::START].into()), |v, r| list(v, r, edge_down);
+        BackgroundSize "background-size" sizes: List<BackgroundSize> = List([BackgroundSize::Of(AutoLength::Auto, AutoLength::Auto)].into()), |v, r| list(v, r, background_size);
+        BackgroundRepeat "background-repeat" repeats: List<BackgroundRepeat> = List([BackgroundRepeat(Tile::Repeat, Tile::Repeat)].into()), |v, r| list(v, r, background_repeat);
+        BackgroundAttachment "background-attachment" attachments: List<Attachment> = List([Attachment::Scroll].into()), |v, r| list(v, r, keyword);
+        BackgroundOrigin "background-origin" origins: List<BackgroundBox> = List([BackgroundBox::Padding].into()), |v, r| list(v, r, keyword);
+        BackgroundClip "background-clip" clips: List<BackgroundBox> = List([BackgroundBox::Border].into()), |v, r| list(v, r, keyword);
+        BoxShadow "box-shadow" shadows: Shadows = Shadows([].into()), shadows;
         Opacity "opacity" opacity: Number = Number(1.0), |v, r| alpha(v, r).map(Number);
     }
 }
@@ -477,6 +503,22 @@ const LOGICAL: &[(&str, Longhand)] = {
         Longhand::same(property)
     }
     &[
+        (
+            "border-start-start-radius",
+            inline(P::BorderTopLeftRadius, P::BorderTopRightRadius),
+        ),
+        (
+            "border-start-end-radius",
+            inline(P::BorderTopRightRadius, P::BorderTopLeftRadius),
+        ),
+        (
+            "border-end-start-radius",
+            inline(P::BorderBottomLeftRadius, P::BorderBottomRightRadius),
+        ),
+        (
+            "border-end-end-radius",
+            inline(P::BorderBottomRightRadius, P::BorderBottomLeftRadius),
+        ),
         ("inline-size", same(P::Width)),
         ("block-size", same(P::Height)),
         ("min-inline-size", same(P::MinWidth)),

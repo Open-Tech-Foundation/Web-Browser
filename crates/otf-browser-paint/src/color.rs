@@ -1,6 +1,6 @@
 //! Colours of CSS as those of 2D-Engine.
 
-use otf_2d_engine_color::{Color as Drawn, srgb_to_linear};
+use otf_2d_engine_color::{Color as Drawn, linear_to_srgb, srgb_to_linear};
 use otf_browser_style::values::{Color, ColorSpace};
 
 type Three = [f64; 3];
@@ -22,6 +22,32 @@ pub(crate) fn drawn(color: &Color, current: &Color) -> Drawn {
     };
     let [r, g, b] = linear.map(narrow);
     Drawn::from_rgba_f32(r, g, b, narrow(alpha))
+}
+
+/// A colour between two, at `t` from 0 to 1, mixed as 2D-Engine mixes those of gradients: as
+/// they are stored, and by how much each covers.
+#[allow(clippy::cast_possible_truncation, reason = "it is between 0 and 1")]
+pub(crate) fn mix(from: Drawn, to: Drawn, t: f64) -> Drawn {
+    let t = t.clamp(0.0, 1.0) as f32;
+    let between = |from: f32, to: f32| from + (to - from) * t;
+    let alpha = between(from.a, to.a);
+    if alpha <= 0.0 {
+        return Drawn::TRANSPARENT;
+    }
+    let stored = |part: f32, alpha: f32| {
+        if alpha > 0.0 {
+            linear_to_srgb(part / alpha) * alpha
+        } else {
+            0.0
+        }
+    };
+    let part = |a: f32, b: f32| srgb_to_linear(between(stored(a, from.a), stored(b, to.a)) / alpha);
+    Drawn::from_rgba_f32(
+        part(from.r, to.r),
+        part(from.g, to.g),
+        part(from.b, to.b),
+        alpha,
+    )
 }
 
 /// The same colour, but darker: for borders that look carved.

@@ -424,3 +424,415 @@ fn deep_and_wide_pages_are_drawn_in_time() {
     ));
     assert_eq!(scene(&laid, &wide).err(), Some(PaintError::TooMany));
 }
+
+const PURPLE: [u8; 3] = [128, 0, 128];
+
+/// The same, but each part of a colour can be this much off.
+fn check_near(html: &str, near: u8, expected: &[(u32, u32, [u8; 3])]) {
+    let pixels = pixels(html, &view());
+    for (x, y, wanted) in expected {
+        let found = color(&pixels, *x, *y);
+        let is_near = found
+            .iter()
+            .zip(wanted)
+            .all(|(a, b)| a.abs_diff(*b) <= near);
+        assert!(is_near, "{html} at {x}, {y}: {found:?}, not {wanted:?}");
+    }
+}
+
+#[test]
+fn gradients_go_from_color_to_color() {
+    let page = |image: &str| format!("<div style='width:100px;height:100px;background:{image}'>");
+    let near = |image: &str, expected: &[(u32, u32, [u8; 3])]| {
+        check_near(&page(image), 4, expected);
+    };
+    near(
+        "linear-gradient(red,blue)",
+        &[(50, 0, RED), (50, 50, PURPLE), (50, 99, BLUE)],
+    );
+    near(
+        "linear-gradient(90deg,red,blue)",
+        &[(0, 9, RED), (99, 9, BLUE)],
+    );
+    // The other two corners have the middle colour.
+    let corners = [
+        (0, 99, RED),
+        (99, 0, BLUE),
+        (1, 1, PURPLE),
+        (98, 98, PURPLE),
+    ];
+    near("linear-gradient(to top right,red,blue)", &corners);
+    // What is clear is mixed by how much it covers, so nothing gets dark.
+    near(
+        "linear-gradient(90deg,transparent,red)",
+        &[(50, 50, [255, 127, 127])],
+    );
+    // A colour with two places, and one that comes at once.
+    near(
+        "linear-gradient(90deg,red 0 30px,lime 30px 60px,blue 0)",
+        &[(29, 5, RED), (31, 5, LIME), (59, 5, LIME), (61, 5, BLUE)],
+    );
+    // Half of the change is at the hint.
+    near("linear-gradient(90deg,red,20%,blue)", &[(20, 5, PURPLE)]);
+    near(
+        "repeating-linear-gradient(90deg,red 0 10px,lime 10px 20px)",
+        &[(5, 5, RED), (15, 5, LIME), (25, 5, RED), (95, 5, LIME)],
+    );
+    near("linear-gradient(lime)", &[(5, 5, LIME), (95, 95, LIME)]);
+}
+
+#[test]
+fn radial_gradients_go_to_sides_and_corners() {
+    let page = |image: &str| format!("<div style='width:100px;height:50px;background:{image}'>");
+    let check = |image: &str, expected: &[(u32, u32, [u8; 3])]| {
+        check_near(&page(image), 6, expected);
+    };
+    let hard = "red 50%,blue 50%";
+    let sides = [(26, 25, RED), (23, 25, BLUE), (50, 14, RED), (50, 11, BLUE)];
+    check(&format!("radial-gradient(closest-side,{hard})"), &sides);
+    let circle = [(39, 25, RED), (35, 25, BLUE), (50, 14, RED), (50, 11, BLUE)];
+    check(
+        &format!("radial-gradient(circle closest-side,{hard})"),
+        &circle,
+    );
+    let place = [(10, 10, RED), (17, 10, RED), (23, 10, BLUE)];
+    check(
+        &format!("radial-gradient(20px at 10px 10px,{hard})"),
+        &place,
+    );
+    // It begins within the colours, and begins again.
+    let again = "repeating-radial-gradient(circle at 0 25px,red 5px 15px,lime 15px 25px)";
+    check(
+        again,
+        &[(2, 25, LIME), (10, 25, RED), (20, 25, LIME), (30, 25, RED)],
+    );
+    check("radial-gradient(0px at 9px 9px,red,blue)", &[(9, 9, BLUE)]);
+}
+
+#[test]
+fn background_images_have_places_and_sizes() {
+    let page = |style: &str| {
+        let image = "linear-gradient(red,red)";
+        format!("<div style='width:100px;height:100px;background:{image} {style}'>")
+    };
+    let check = |style: &str, expected: &[(u32, u32, [u8; 3])]| check(&page(style), expected);
+    check(
+        "10px 20px/30px 40px no-repeat lime",
+        &[
+            (9, 30, LIME),
+            (10, 20, RED),
+            (39, 59, RED),
+            (40, 59, LIME),
+            (39, 60, LIME),
+        ],
+    );
+    check(
+        "right 10px bottom/20px 20px no-repeat",
+        &[
+            (69, 90, WHITE),
+            (70, 90, RED),
+            (89, 99, RED),
+            (90, 99, WHITE),
+        ],
+    );
+    let middle = [
+        (39, 50, WHITE),
+        (40, 40, RED),
+        (59, 59, RED),
+        (60, 50, WHITE),
+    ];
+    check("center/20px 20px no-repeat", &middle);
+    check("0 0/20px 20px repeat-x", &[(99, 19, RED), (99, 20, WHITE)]);
+    // Three fit, with 10 pixels to share.
+    let space = [
+        (29, 5, RED),
+        (32, 5, WHITE),
+        (36, 5, RED),
+        (66, 5, WHITE),
+        (99, 5, RED),
+    ];
+    check("0 0/30px 30px space", &space);
+}
+
+#[test]
+fn many_small_images_are_as_right_as_few() {
+    let html = "<div style='width:100px;height:100px;background:
+        linear-gradient(90deg,red 50%,lime 50%) 1px 0/4px 4px'>";
+    let expected = [
+        (1, 9, RED),
+        (2, 9, RED),
+        (3, 9, LIME),
+        (4, 9, LIME),
+        (97, 99, RED),
+        (100, 9, WHITE),
+    ];
+    check(html, &expected);
+}
+
+#[test]
+fn backgrounds_are_cut_and_placed_by_their_boxes() {
+    let page = |style: &str| {
+        format!(
+            "<div style='width:60px;height:60px;padding:10px;border:10px solid transparent;
+            background:linear-gradient(red,red) no-repeat {style}'>"
+        )
+    };
+    check(
+        &page(""),
+        &[
+            (9, 50, WHITE),
+            (10, 50, RED),
+            (89, 50, RED),
+            (90, 50, WHITE),
+        ],
+    );
+    let content = [
+        (19, 50, WHITE),
+        (20, 50, RED),
+        (79, 50, RED),
+        (80, 50, WHITE),
+    ];
+    check(&page("content-box"), &content);
+    let both = [(0, 50, BLUE), (19, 50, BLUE), (20, 50, RED)];
+    check(&page("content-box border-box blue"), &both);
+}
+
+#[test]
+fn the_page_has_the_images_of_the_body() {
+    let html = "<style>body{height:50px;background:linear-gradient(red 50%,blue 50%)}</style>";
+    check(
+        html,
+        &[
+            (5, 24, RED),
+            (5, 26, BLUE),
+            (199, 60, RED),
+            (199, 199, BLUE),
+        ],
+    );
+    let fixed =
+        "<style>body{height:900px;background:linear-gradient(red 50%,blue 50%) fixed}</style>";
+    check(fixed, &[(5, 99, RED), (5, 101, BLUE)]);
+}
+
+#[test]
+fn corners_are_round() {
+    let page = |style: &str| format!("<div class=r style='width:100px;height:60px;{style}'>");
+    let round = [
+        (1, 1, WHITE),
+        (10, 10, RED),
+        (98, 1, WHITE),
+        (50, 0, RED),
+        (0, 30, RED),
+    ];
+    check(&page("border-radius:20px"), &round);
+    // Too much for the sides, so that it is less at all corners.
+    let pill = [(3, 5, WHITE), (31, 1, RED), (1, 30, RED), (97, 54, WHITE)];
+    check(&page("border-radius:999px"), &pill);
+    let ellipse = [(12, 6, WHITE), (50, 1, RED), (1, 30, RED), (16, 11, RED)];
+    check(&page("border-radius:50%"), &ellipse);
+    let one = [(1, 1, WHITE), (98, 1, RED), (98, 58, RED), (1, 58, RED)];
+    check(&page("border-top-left-radius:20px"), &one);
+    let start = "direction:rtl;border-start-start-radius:20px";
+    check(&page(start), &[(1, 1, RED), (98, 1, WHITE)]);
+}
+
+#[test]
+fn round_borders_have_the_colors_of_their_sides() {
+    let html = "<div style='width:80px;height:80px;background:lime;border:10px solid;
+        border-radius:30px;border-color:red blue black blue'>";
+    let sides = [(50, 5, RED), (95, 50, BLUE), (50, 95, BLACK), (5, 50, BLUE)];
+    check(html, &sides);
+    // The corners belong to both sides, up to the line between them.
+    check(
+        html,
+        &[
+            (1, 1, WHITE),
+            (13, 9, RED),
+            (9, 13, BLUE),
+            (50, 50, LIME),
+            (18, 18, LIME),
+        ],
+    );
+    let thin = "<div class=g style='width:100px;height:100px;border-radius:30px;border-top:20px solid red'>";
+    check(
+        thin,
+        &[(50, 19, RED), (50, 21, LIME), (1, 60, LIME), (1, 1, WHITE)],
+    );
+}
+
+#[test]
+fn round_corners_cut_what_is_inside() {
+    let page = |inside: &str| {
+        format!(
+            "<div style='width:80px;height:80px;border:10px solid blue;border-radius:40px;
+            overflow:hidden'>{inside}</div>"
+        )
+    };
+    let red = "<div class=r style='height:80px'></div>";
+    // At 19, 19 there is only the border, whose inside is round too.
+    let expected = [
+        (12, 50, RED),
+        (50, 12, RED),
+        (16, 16, BLUE),
+        (4, 4, WHITE),
+        (24, 24, RED),
+    ];
+    check(&page(red), &expected);
+    // One in another, each with its own.
+    let inner = "<div style='width:40px;height:40px;border-radius:20px;overflow:hidden;
+        position:relative;left:20px;top:20px'><div class=r style='height:40px'></div></div>";
+    check(
+        &page(inner),
+        &[(33, 33, WHITE), (50, 50, RED), (37, 37, RED)],
+    );
+}
+
+#[test]
+fn shadows_are_below_and_inset_ones_above() {
+    let page = |style: &str| {
+        format!(
+            "<div class=g style='width:60px;height:60px;position:absolute;top:20px;left:20px;{style}'>"
+        )
+    };
+    let sharp = [
+        (15, 50, WHITE),
+        (50, 50, LIME),
+        (85, 50, RED),
+        (50, 85, RED),
+        (91, 50, WHITE),
+    ];
+    // 2D-Engine makes even a sharp edge a little soft.
+    let check = |html: &str, expected: &[(u32, u32, [u8; 3])]| check_near(html, 12, expected);
+    check(&page("box-shadow:10px 10px red"), &sharp);
+    let spread = [
+        (16, 50, RED),
+        (14, 50, WHITE),
+        (84, 50, RED),
+        (86, 50, WHITE),
+    ];
+    check(&page("box-shadow:0 0 0 5px red"), &spread);
+    // The first one is on top.
+    let two = [(18, 50, RED), (12, 50, BLUE)];
+    check(&page("box-shadow:0 0 0 5px red,0 0 0 10px blue"), &two);
+    let inset = [(22, 50, BLUE), (26, 50, LIME), (19, 50, WHITE)];
+    check(&page("box-shadow:inset 0 0 0 5px blue"), &inset);
+    // It is not seen through the box.
+    let clear = "background:none;box-shadow:10px 0 red";
+    check(&page(clear), &[(50, 50, WHITE), (85, 50, RED)]);
+    check_near(
+        &page("box-shadow:0 0 20px black"),
+        12,
+        &[(19, 50, [131; 3])],
+    );
+}
+
+#[test]
+fn what_has_an_opacity_is_mixed_as_one() {
+    let half = |inside: &str| format!("<div class='s r' style='opacity:.5'>{inside}</div>");
+    let red = [255, 128, 128];
+    let blue = [128, 128, 255];
+    // The blue box does not let the red one through.
+    let inner = "<div class=b style='width:20px;height:20px'></div>";
+    check_near(
+        &half(inner),
+        1,
+        &[(30, 30, red), (10, 10, blue), (60, 10, WHITE)],
+    );
+    let twice = half("<div class=b style='width:20px;height:20px;opacity:.5'></div>");
+    check_near(&twice, 1, &[(10, 10, [191, 128, 191]), (30, 30, red)]);
+    check(
+        "<div class='s r' style='opacity:0'><p class=s>",
+        &[(10, 10, WHITE)],
+    );
+    // It makes a stack: what is in it does not go above what comes later.
+    let html = "<div style='opacity:.99'><div class='s a r' style='z-index:9'></div></div>
+        <div class='s a g' style='z-index:1'></div>";
+    check(html, &[(10, 10, LIME)]);
+    // One without a position is drawn as if it had one.
+    let later = "<div class='s r' style='opacity:.999'></div><div class='s g' style='margin-top:-40px'></div>";
+    check_near(later, 1, &[(10, 10, RED)]);
+}
+
+#[test]
+fn a_row_has_one_image_for_all_its_cells() {
+    let html = "<table style='border-spacing:0'><tr style='background:
+        linear-gradient(90deg,red 50%,blue 50%)'><td style='width:40px;height:20px;padding:0'>
+        <td style='width:40px;padding:0'></table>";
+    check(
+        html,
+        &[(5, 5, RED), (38, 5, RED), (42, 5, BLUE), (78, 5, BLUE)],
+    );
+}
+
+#[test]
+fn a_page_that_is_covered_too_often_is_not_drawn() {
+    let page = |background: &str, count: usize| {
+        let one = "<p style='position:absolute;inset:0;margin:0;background:";
+        Laid::new(&format!(
+            "{CSS}{}",
+            format!("{one}{background}'></p>").repeat(count)
+        ))
+    };
+    let gradient = "linear-gradient(red,blue)";
+    assert!(scene(&page(gradient, 50), &view()).is_ok());
+    let error = scene(&page(gradient, 101), &view()).err();
+    assert_eq!(error, Some(PaintError::TooMany));
+    assert!(scene(&page("red", 101), &view()).is_ok());
+}
+
+#[test]
+fn many_effects_end_in_time() {
+    let many = |one: &str, count: usize| one.repeat(count);
+    let pages = [
+        many("<div style='opacity:.5'>", 1000),
+        many("<div style='opacity:.5'>a</div>", 20_000),
+        many(
+            "<div style='overflow:hidden;border-radius:9px;height:99px;padding:1px'>a",
+            1000,
+        ),
+        many(
+            "<p style='border-radius:9px;overflow:hidden;height:9px;margin:-9px'>a</p>",
+            20_000,
+        ),
+        many(
+            "<p style='box-shadow:0 0 90px red;height:9px;margin:-9px'></p>",
+            5_000,
+        ),
+        format!(
+            "<p style='box-shadow:{}0 0 red'>",
+            many("0 0 99px red,", 20_000)
+        ),
+        format!(
+            "<p style='height:99px;background:{}red'>",
+            many("linear-gradient(red,blue),", 5_000)
+        ),
+        format!(
+            "<p style='height:99px;background:linear-gradient({}red)'>",
+            many("red,", 100_000)
+        ),
+        "<p style='height:9000px;background:linear-gradient(red,blue) 0 0/.01px .01px'>".to_owned(),
+        "<p style='height:1e9px;background:linear-gradient(red,blue) 0 0/1px 1e9px'>".to_owned(),
+        "<p style='height:1e9px;border:1px dotted;border-radius:9px'>".to_owned(),
+        "<p style='height:1e9px;border-radius:1e9px;box-shadow:0 0 1e9px 1e9px red'>".to_owned(),
+        "<p style='height:9px;background:radial-gradient(1e-9px 1e9px,red,blue)'>".to_owned(),
+        "<p style='height:9px;background:repeating-linear-gradient(red 0,blue 1e-9px)'>".to_owned(),
+    ];
+    for html in pages {
+        let laid = Laid::new(&format!("{CSS}{html}"));
+        let start = Instant::now();
+        let result = scene(&laid, &view());
+        let made = start.elapsed();
+        if let Ok(scene) = &result {
+            let files = fonts().files();
+            let mut params = RenderParams::new(200, 200);
+            params.fonts = Some(&files);
+            let mut pixels = Pixmap::new(200, 200, PixelFormat::Rgba8Premul);
+            let drawn = CpuRenderer::new().render(scene, &mut pixels.as_target(), &params);
+            drawn.expect("a picture");
+        }
+        let took = start.elapsed();
+        let name = html.get(..70).unwrap_or(&html);
+        println!("{took:?} ({made:?}), {}: {name}", result.is_ok());
+        assert!(took < Duration::from_secs(20), "{name} took {took:?}");
+    }
+}

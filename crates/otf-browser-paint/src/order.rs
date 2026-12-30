@@ -8,7 +8,8 @@ use std::collections::HashMap;
 
 use otf_browser_layout::{BoxId, BoxTree, Fragment, LayoutBox, Length, Point};
 use otf_browser_style::values::{
-    Color, Display, EmptyCells, Float, Inside, Overflow, Position, TablePart, TextDirection, ZIndex,
+    BorderCollapse, Color, Display, EmptyCells, Float, Image, Inside, Overflow, Position, Radius,
+    TablePart, TextDirection, ZIndex,
 };
 
 /// Left, top, right and bottom.
@@ -42,6 +43,25 @@ pub(crate) struct Part<'a> {
     /// If it is a row or another part of a table, the cell where its background is. That is
     /// all that is drawn of it.
     pub cell: Option<Area>,
+    /// The innermost box with round corners that cuts it, by its number.
+    pub round: Option<usize>,
+}
+
+/// What is done next.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Step<'a> {
+    Draw(Part<'a>),
+    /// All up to the end of this is drawn as one, and then covers this much of what is below.
+    Begin(f64),
+    End,
+}
+
+/// A box with round corners that cuts what is in it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cut<'a> {
+    pub part: Part<'a>,
+    /// The one around it.
+    pub around: Option<usize>,
 }
 
 /// The parts of a table that a cell is in, from the inside.
@@ -64,11 +84,14 @@ struct Columns<'a> {
 enum Next<'a> {
     Part(Part<'a>),
     Stack(usize),
+    End,
 }
 
 /// What is drawn together, with nothing of other stacks between.
 #[derive(Debug, Default)]
 struct Stack<'a> {
+    /// How much it covers of what is below.
+    opacity: f64,
     /// Its `z-index`, and where it is in the document.
     place: (i32, usize),
     own: Vec<Next<'a>>,
@@ -99,11 +122,16 @@ fn kind(source: &LayoutBox) -> Kind {
     match boxes.z_index {
         ZIndex::Index(index) if is_placed || source.is_item() => Kind::Real(index),
         _ if matches!(boxes.position, Position::Fixed | Position::Sticky) => Kind::Real(0),
+        _ if source.style.paint.opacity.0 < 1.0 => Kind::Real(0),
         _ if is_placed => Kind::Placed,
         _ if source.is_item() || source.is_atom() => Kind::Atom,
         _ if boxes.float != Float::None && !source.is_inline() => Kind::Float,
         _ => Kind::None,
     }
+}
+
+fn opacity(source: &LayoutBox) -> f64 {
+    source.style.paint.opacity.0
 }
 
 struct Order<'a> {
@@ -112,10 +140,15 @@ struct Order<'a> {
     around: HashMap<BoxId, (usize, Option<BoxId>)>,
     stacks: Vec<Stack<'a>>,
     of: HashMap<BoxId, usize>,
+    cuts: Vec<Cut<'a>>,
 }
 
 /// Everything that can be seen in an area, in the order of drawing.
-pub(crate) fn in_order<'a>(boxes: &'a BoxTree, page: &'a Fragment, view: Area) -> Vec<Part<'a>> {
+pub(crate) fn in_order<'a>(
+    boxes: &'a BoxTree,
+    page: &'a Fragment,
+    view: Area,
+) -> (Vec<Step<'a>>, Vec<Cut<'a>>) {
     let mut around: HashMap<BoxId, (usize, Option<BoxId>)> = HashMap::new();
     for (place, (id, parent)) in boxes.in_order().into_iter().enumerate() {
         let stack = parent.and_then(|parent| {
@@ -131,11 +164,16 @@ pub(crate) fn in_order<'a>(boxes: &'a BoxTree, page: &'a Fragment, view: Area) -
     let mut order = Order {
         boxes,
         around,
-        stacks: vec![Stack::default()],
+        stacks: vec![Stack {
+            opacity: 1.0,
+            ..Stack::default()
+        }],
         of: HashMap::new(),
+        cuts: Vec::new(),
     };
     order.sort(page, view);
-    order.read()
+    let cuts = std::mem::take(&mut order.cuts);
+    (order.read(), cuts)
 }
 
 impl<'a> Order<'a> {
@@ -156,6 +194,7 @@ impl<'a> Order<'a> {
         let new = self.stacks.len();
         self.stacks.push(Stack {
             place: (index, place),
+            opacity: opacity(source),
             ..Stack::default()
         });
         self.of.insert(id, new);
@@ -198,6 +237,7 @@ impl<'a> Order<'a> {
             let new = self.stacks.len();
             self.stacks.push(Stack {
                 place: (index, place),
+                opacity: self.boxes.get(id).map_or(1.0, opacity),
                 ..Stack::default()
             });
             self.of.insert(id, new);
@@ -212,8 +252,8 @@ impl<'a> Order<'a> {
     fn sort(&mut self, page: &'a Fragment, view: Area) {
         let mut behind: Vec<Behind<'a>> = Vec::new();
         let mut tables: Vec<Columns<'a>> = Vec::new();
-        let mut rest = vec![(page, Point::default(), view, 0, Table::default())];
-        while let Some((fragment, at, clip, current, mut table)) = rest.pop() {
+        let mut rest = vec![(page, Point::default(), (view, None), 0, Table::default())];
+        while let Some((fragment, at, (clip, round), current, mut table)) = rest.pop() {
             let id = fragment.source;
             let Some(source) = self.boxes.get(id) else {
                 continue;
@@ -237,6 +277,7 @@ impl<'a> Order<'a> {
                 at,
                 clip,
                 cell: None,
+                round,
             };
             let table_part = match source.style.boxes.display {
                 Display::Table(part) if !is_text => Some(part),
@@ -280,7 +321,17 @@ impl<'a> Order<'a> {
                 };
                 list.push(Next::Part(part));
             }
-            let inside = clip.within(clip_of(fragment, source, at, clip));
+            let (inside, cuts_all) = clip_of(fragment, source, at, clip);
+            let round = if cuts_all && has_corners(source) {
+                self.cuts.push(Cut {
+                    part,
+                    around: round,
+                });
+                self.cuts.len().checked_sub(1)
+            } else {
+                round
+            };
+            let inside = (clip.within(inside), round);
             for placed in fragment.children.iter().rev() {
                 let at = Point {
                     x: at.x + placed.at.x,
@@ -318,6 +369,7 @@ impl<'a> Order<'a> {
             let parts = found.into_iter().rev().map(|part| {
                 Next::Part(Part {
                     clip: cell.clip,
+                    round: cell.round,
                     cell: Some(area),
                     ..part
                 })
@@ -326,13 +378,17 @@ impl<'a> Order<'a> {
         }
     }
 
-    fn read(mut self) -> Vec<Part<'a>> {
+    fn read(mut self) -> Vec<Step<'a>> {
         let mut found = Vec::new();
         let mut rest = vec![Next::Stack(0)];
         while let Some(next) = rest.pop() {
             let index = match next {
                 Next::Part(part) => {
-                    found.push(part);
+                    found.push(Step::Draw(part));
+                    continue;
+                }
+                Next::End => {
+                    found.push(Step::End);
                     continue;
                 }
                 Next::Stack(index) => index,
@@ -340,6 +396,14 @@ impl<'a> Order<'a> {
             let Some(stack) = self.stacks.get_mut(index).map(std::mem::take) else {
                 continue;
             };
+            if stack.opacity <= 0.0 {
+                // Nobody sees it.
+                continue;
+            }
+            if stack.opacity < 1.0 {
+                found.push(Step::Begin(stack.opacity));
+                rest.push(Next::End);
+            }
             let place = |stack: &usize| self.stacks.get(*stack).map(|stack| stack.place);
             let mut placed: Vec<_> = stack.placed.iter().map(|s| (place(s), *s)).collect();
             placed.sort_unstable();
@@ -382,6 +446,7 @@ impl<'a> Columns<'a> {
                     at,
                     clip: table.clip,
                     cell: None,
+                    round: table.round,
                 });
             }
             Some(())
@@ -429,7 +494,24 @@ impl<'a> Columns<'a> {
 }
 
 fn has_background(source: &LayoutBox) -> bool {
-    source.style.paint.background_color != Color::TRANSPARENT
+    let paint = &source.style.paint;
+    paint.background_color != Color::TRANSPARENT
+        || paint.images.0.iter().any(|image| *image != Image::None)
+}
+
+/// Whether a box can have round corners, and has some.
+pub(crate) fn has_corners(source: &LayoutBox) -> bool {
+    let style = &source.style;
+    let is_shared = style.text.border_collapse == BorderCollapse::Collapse
+        && (is_table(source) || matches!(style.boxes.display, Display::Table(_)));
+    let border = &style.border;
+    let corners = [
+        &border.top_left,
+        &border.top_right,
+        &border.bottom_right,
+        &border.bottom_left,
+    ];
+    !is_shared && corners.into_iter().any(|corner| *corner != Radius::ZERO)
 }
 
 /// Whether nothing is drawn where a cell is, as it is empty.
@@ -440,13 +522,14 @@ pub(crate) fn is_hidden_cell(fragment: &Fragment, source: &LayoutBox) -> bool {
 }
 
 /// What is seen of what is in a box: all of `clip`, unless its `overflow` says otherwise.
-fn clip_of(fragment: &Fragment, source: &LayoutBox, at: Point, clip: Area) -> Area {
+/// Also whether it cuts on all sides.
+fn clip_of(fragment: &Fragment, source: &LayoutBox, at: Point, clip: Area) -> (Area, bool) {
     let is_part = match source.style.boxes.display {
         Display::Table(part) => !matches!(part, TablePart::Cell | TablePart::Caption),
         _ => false,
     };
     if fragment.text.is_some() || source.is_inline() || is_part {
-        return clip;
+        return (clip, false);
     }
     let (mut across, mut down) = source.lets_out();
     if is_table(source) {
@@ -467,7 +550,7 @@ fn clip_of(fragment: &Fragment, source: &LayoutBox, at: Point, clip: Area) -> Ar
         inside.top = area.top + border.top;
         inside.bottom = area.bottom - border.bottom;
     }
-    inside
+    (inside, !across && !down)
 }
 
 fn is_table(source: &LayoutBox) -> bool {
